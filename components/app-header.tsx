@@ -114,7 +114,7 @@ export function AppHeader({
               {brand}
             </Link>
           )}
-      <div className="flex items-center gap-4 max-[640px]:gap-2">
+      <div className="flex items-center gap-3 max-[640px]:gap-2">
         <nav
           className="flex items-center gap-1"
           aria-label="辅助导航"
@@ -159,15 +159,19 @@ export function AppHeader({
             </span>
           </Link>
         </nav>
+        <span
+          className="h-[18px] w-px bg-border max-[640px]:hidden"
+          aria-hidden="true"
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex min-h-12 w-[230px] cursor-pointer items-center gap-[9px] rounded-[11px] border border-border bg-muted py-[5px] pr-2 pl-[5px] text-foreground aria-expanded:border-primary aria-expanded:bg-accent max-[640px]:relative max-[640px]:min-h-10! max-[640px]:w-[156px] max-[640px]:gap-[7px] max-[640px]:py-[3px] max-[640px]:pr-1.5 max-[640px]:pl-[3px] [&>svg]:w-4 [&>svg]:text-muted-foreground"
+              className="flex min-h-10 w-[224px] cursor-pointer items-center gap-2 rounded-[10px] border border-border bg-background py-1 pr-2 pl-1 text-foreground transition-colors hover:bg-muted aria-expanded:border-primary aria-expanded:bg-accent max-[640px]:relative max-[640px]:min-h-10! max-[640px]:w-[156px] max-[640px]:gap-[7px] max-[640px]:py-[3px] max-[640px]:pr-1.5 max-[640px]:pl-[3px] [&>svg]:w-4 [&>svg]:text-muted-foreground"
             >
               <span
                 className={cn(
-                  "grid size-9 place-items-center rounded-[9px] border border-border bg-card text-foreground [&_svg]:w-[17px] max-[640px]:size-7",
+                  "grid size-8 place-items-center rounded-[7px] border border-border bg-card text-foreground [&_svg]:w-[16px] max-[640px]:size-7",
                   currentProject
                   && "overflow-hidden bg-[#26344a] p-0.5 [&_canvas]:h-full [&_canvas]:w-full! [&_canvas]:object-contain",
                 )}

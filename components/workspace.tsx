@@ -642,8 +642,15 @@ export function Workspace({
           key={current.id}
           onChange={project => void updateCurrent(project)}
           onDelete={deleteCurrent}
+          onNewProject={() => guardNavigation(openNewProjectDialog)}
           onPendingChange={setPendingState}
+          onSelectProject={(id) => {
+            const target = projects.find(item => item.id === id);
+            if (target && target.id !== current.id)
+              guardNavigation(() => openProject(target));
+          }}
           project={current}
+          projects={projects}
         />
       )}
       <Dialog.Root

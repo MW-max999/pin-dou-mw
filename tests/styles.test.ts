@@ -10,6 +10,29 @@ const result = readFileSync(
   new URL("../components/workspace/result.tsx", import.meta.url),
   "utf8",
 );
+const workbenchControls = readFileSync(
+  new URL("../components/workspace/workbench/workbench-controls.tsx", import.meta.url),
+  "utf8",
+);
+const paletteRail = readFileSync(
+  new URL("../components/workspace/workbench/palette-rail.tsx", import.meta.url),
+  "utf8",
+);
+const stageChrome = readFileSync(
+  new URL("../components/workspace/workbench/stage-chrome.tsx", import.meta.url),
+  "utf8",
+);
+const inspectorPanel = readFileSync(
+  new URL("../components/workspace/workbench/inspector-panel.tsx", import.meta.url),
+  "utf8",
+);
+const workbenchSource = [
+  result,
+  workbenchControls,
+  paletteRail,
+  stageChrome,
+  inspectorPanel,
+].join("\n");
 const prepare = readFileSync(
   new URL("../components/workspace/prepare.tsx", import.meta.url),
   "utf8",
@@ -130,20 +153,20 @@ describe("统一图纸工作台", () => {
   });
 
   it("格数和颜色使用常用值按钮，也可直接填写", () => {
-    expect(result).toContain("label=\"豆板格数\"");
-    expect(result).not.toContain("label=\"格数\"");
-    expect(result).toContain("presets={[29, 52, 78, 104]}");
-    expect(result).toContain("presets={[8, 12, 16, 20]}");
-    expect(result).toContain("aria-label={`自定义${label}`}");
-    expect(result).toContain("setCustomizing(true)");
-    expect(result).toContain("自定义");
-    expect(result).toContain("type=\"number\"");
-    expect(result).toContain("修改格数并重排图纸？");
-    expect(result).toContain("当前手工编辑不会保留");
-    expect(result).toContain("applyAdjustments(next, true)");
-    expect(result).not.toContain("disabled={hasManualEdits}");
-    expect(result).not.toMatch(/type="range"[\s\S]{0,160}longestEdge/);
-    expect(result).not.toMatch(/type="range"[\s\S]{0,160}maxColors/);
+    expect(workbenchSource).toContain("label=\"豆板格数\"");
+    expect(workbenchSource).not.toContain("label=\"格数\"");
+    expect(workbenchSource).toContain("presets={[29, 52, 78, 104]}");
+    expect(workbenchSource).toContain("presets={[8, 12, 16, 20]}");
+    expect(workbenchSource).toContain("aria-label={`自定义${label}`}");
+    expect(workbenchSource).toContain("setCustomizing(true)");
+    expect(workbenchSource).toContain("自定义");
+    expect(workbenchSource).toContain("type=\"number\"");
+    expect(workbenchSource).toContain("修改格数并重排图纸？");
+    expect(workbenchSource).toContain("当前手工编辑不会保留");
+    expect(workbenchSource).toContain("applyAdjustments(next, true)");
+    expect(workbenchSource).not.toContain("disabled={hasManualEdits}");
+    expect(workbenchSource).not.toMatch(/type="range"[\s\S]{0,160}longestEdge/);
+    expect(workbenchSource).not.toMatch(/type="range"[\s\S]{0,160}maxColors/);
   });
 
   it("生成时保存完整图片调整结果，原图对比直接使用该结果", () => {
@@ -230,6 +253,9 @@ describe("统一图纸工作台", () => {
     expect(css.match(/\.pattern-workbench \{([^}]*)\}/)?.[1]).toContain(
       "grid-template-rows: minmax(0, 1fr)",
     );
+    expect(css.match(/\.workbench-sheet \{([^}]*)\}/)?.[1]).toContain(
+      "border-radius: 14px",
+    );
     expect(css.match(/\.workbench-canvas \{([^}]*)\}/)?.[1]).toContain(
       "radial-gradient",
     );
@@ -237,31 +263,34 @@ describe("统一图纸工作台", () => {
       "box-shadow",
     );
     expect(result).toContain(
-      "min-[642px]:[&.has-panel]:grid-cols-[minmax(0,1fr)_var(--workbench-panel-width)]!",
+      "min-[1120px]:grid-cols-[var(--workbench-rail-width)_minmax(0,1fr)_var(--workbench-panel-width)]",
     );
   });
 
-  it("工具和操作分布在约定的位置", () => {
-    expect(result).toContain("className=\"workbench-toolbar ");
-    expect(result).toContain("className=\"workbench-status ");
-    expect(result).toContain("className=\"workbench-actions ");
-    expect(result).toContain("className=\"workbench-lower-left ");
-    expect(result).toContain("className=\"workbench-lower-right ");
-    expect(result).not.toContain("锁定编辑");
-    expect(result).toContain("抓手");
-    expect(result).toContain("画笔");
-    expect(result).toContain("整色替换");
-    expect(result).not.toContain("更多工具");
-    expect(result).toContain("<kbd>1</kbd>");
-    expect(result).toContain("<kbd>{shortcut}</kbd>");
+  it("工具和操作采用工整三栏结构，不遮挡画布", () => {
+    expect(stageChrome).toContain("workbench-stage-header");
+    expect(stageChrome).toContain("workbench-stage-footer");
+    expect(stageChrome).toContain("workbench-dock");
+    expect(stageChrome).toContain("workbench-toolbar");
+    expect(stageChrome).toContain("workbench-display-controls");
+    expect(stageChrome).toContain("workbench-zoom-controls");
+    expect(workbenchSource).not.toContain("锁定编辑");
+    expect(stageChrome).toContain("抓手");
+    expect(stageChrome).toContain("画笔");
+    expect(stageChrome).toContain("整色替换");
+    expect(stageChrome).toContain("吸管取色");
+    expect(workbenchSource).not.toContain("更多工具");
+    expect(stageChrome).toContain("<kbd>1</kbd>");
+    expect(stageChrome).toContain("<kbd>{shortcut}</kbd>");
     expect(result).toContain("1: \"hand\"");
     expect(result).toContain("2: \"brush\"");
     expect(result).toContain("5: \"replace\"");
-    expect(result).not.toContain("背景恢复");
+    expect(result).toContain("6: \"eyedropper\"");
+    expect(workbenchSource).not.toContain("背景恢复");
     expect(patternPreview).toContain("图纸预览");
     expect(patternPreview).toContain("复制图片");
-    expect(result).toContain("分享图纸");
-    expect(result).toContain("预览并下载图纸");
+    expect(inspectorPanel).toContain("分享图纸");
+    expect(inspectorPanel).toContain("预览并下载图纸");
     expect(patternPreview).toContain("下载 PNG");
     expect(patternPreview).toContain("aria-label=\"关闭预览\"");
     expect(normalizedCss).toContain(".pattern-preview-close { position: absolute; top: 14px; right: 16px;");
@@ -274,112 +303,77 @@ describe("统一图纸工作台", () => {
     expect(patternPreview).toContain("{copied");
     expect(normalizedCss).not.toContain(".pattern-preview-copy-label > span");
     expect(normalizedCss).not.toContain("transition: opacity 140ms ease");
-    expect(result).not.toContain("aria-label=\"预览图纸\"");
-    expect(result).not.toContain("aria-label=\"复制图片\"");
-    expect(result).not.toContain("标准施工图");
-    expect(result).not.toContain("分页施工图");
+    expect(workbenchSource).not.toContain("aria-label=\"预览图纸\"");
+    expect(workbenchSource).not.toContain("aria-label=\"复制图片\"");
+    expect(workbenchSource).not.toContain("标准施工图");
+    expect(workbenchSource).not.toContain("分页施工图");
   });
 
   it("图标按钮使用统一提示而不是原生标题", () => {
-    expect(result).toContain("<ControlTooltip");
-    expect(result).toContain("label=\"恢复 100% 缩放\"");
-    expect(result).not.toMatch(
+    expect(stageChrome).toContain("<ControlTooltip");
+    expect(stageChrome).toContain("label=\"恢复 100% 缩放\"");
+    expect(workbenchSource).not.toMatch(
       /title="(?:锁定编辑|抓手|更多工具|预览图纸|分享图纸|下载图纸|恢复 100% 缩放)/,
     );
   });
 
   it("同组控件保持统一尺寸并随可用空间收紧", () => {
-    expect(normalizedCss).toContain("--workbench-control-size: 36px");
-    expect(normalizedCss).toContain("--panel-control-size: 40px");
+    expect(normalizedCss).toContain("--workbench-control-size: 32px");
+    expect(normalizedCss).toContain("--workbench-pane-head: 48px");
+    expect(normalizedCss).toContain("--panel-control-size: 36px");
     expect(normalizedCss).toContain(
       "--workbench-control-size: clamp(34px, 8.15vw, 40px); --panel-control-size: 44px",
     );
-    expect(result).toContain("max-[641px]:[--workbench-control-size:32px]!");
-    expect(result).toContain("max-[641px]:min-w-13!");
-    expect(result).toContain(
-      "@max-[1121px]/workbench-canvas:[&_kbd]:hidden!",
-    );
-    expect(result).toContain(
-      "@max-[841px]/workbench-canvas:[&>button>span]:hidden!",
-    );
-    expect(normalizedCss).toContain(
-      ".workbench-toolbar > button, .workbench-toolbar > [data-slot=dropdown-menu] > button",
-    );
-    expect(normalizedCss).toContain(".workbench-lower-right { right: 8px; bottom: 8px;");
-    expect(result).toContain("max-[980px]:right-auto!");
-    expect(result).toContain("max-[980px]:top-2!");
-    expect(result).toContain("className=\"workbench-tool-properties ");
-    expect(result).not.toContain("colorCount={stats.length}");
-    expect(result).toContain(
-      "max-[980px]:size-[var(--workbench-control-size)]!",
-    );
+    expect(normalizedCss).toContain("@container workbench-stage (max-width: 580px)");
     expect(result).toContain("wheel={{ wheelDisabled: true }}");
     expect(result).toContain(
       "trackPadPanning={{ disabled: false, velocityDisabled: true }}",
     );
   });
 
-  it("颜色块直接显示色号并使用紧凑多列布局", () => {
-    expect(result).toContain("--swatch-foreground");
-    expect(result).toContain("className=\"workbench-tool-color ");
-    expect(result).not.toContain(".slice(0, 6)");
-    expect(result).toContain("className=\"color-series-heading\"");
+  it("颜色块直接显示色号并支持本图用色与全色库切换", () => {
+    expect(workbenchControls).toContain("--swatch-foreground");
+    expect(paletteRail).toContain("本图用色");
+    expect(paletteRail).toContain("MARD 291");
+    expect(paletteRail).toContain("复制色号清单");
+    expect(paletteRail).toContain("className=\"color-series-heading\"");
     expect(normalizedCss).toContain(
       "grid-template-columns: repeat(auto-fill, minmax(44px, 1fr))",
     );
     expect(normalizedCss).toContain(".color-series-heading::after");
-    expect(normalizedCss).toContain(
-      ".workbench-tool-colors { min-width: 0; flex: 1; display: flex; align-items: center; gap: 4px; overflow-x: auto;",
-    );
-    expect(result).toContain("min-[980px]:overflow-visible!");
+    expect(normalizedCss).toContain(".workbench-usage-bar");
     expect(normalizedCss).toContain(
       ".workbench-tool-color[aria-pressed=true] { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary);",
     );
   });
 
-  it("下载旁的开关打开设置抽屉", () => {
+  it("右侧参数面板分组清晰，底部常驻账本与导出操作", () => {
     expect(result).toContain("const [panelOpen, setPanelOpen] = useState(true)");
-    expect(result).not.toContain(
-      "window.matchMedia(\"(min-width: 642px) and (max-width: 979px)\").matches",
+    expect(stageChrome).toContain("<PanelBottomOpen className=\"min-[768px]:hidden!\" />");
+    expect(stageChrome).toContain("<PanelBottomClose className=\"min-[768px]:hidden!\" />");
+    expect(stageChrome).toContain("<PanelRightOpen className=\"max-[767px]:hidden!\" />");
+    expect(stageChrome).toContain("<PanelRightClose className=\"max-[767px]:hidden!\" />");
+    expect(inspectorPanel).toContain("className=\"workbench-pane-title\">设置</strong>");
+    expect(inspectorPanel).toContain("className=\"workbench-recipe-list\"");
+    expect(inspectorPanel).toContain("className=\"workbench-disclosure\"");
+    expect(inspectorPanel).toContain("className=\"workbench-ledger ");
+    expect(paletteRail).toContain("onDoubleClick={() => onAddQuickColor(color.id)}");
+    expect(stageChrome).toContain(
+      "aria-label={rightOpen ? \"收起设置\" : \"展开设置\"}",
     );
-    expect(result).toContain("<PanelBottomOpen className=\"min-[642px]:hidden!\" />");
-    expect(result).toContain("<PanelBottomClose className=\"min-[642px]:hidden!\" />");
-    expect(result).toContain("<PanelRightOpen className=\"max-[641px]:hidden!\" />");
-    expect(result).toContain("<PanelRightClose className=\"max-[641px]:hidden!\" />");
-    expect(result).toContain("<strong>设置</strong>");
-    expect(result).not.toContain("{ id: \"colors\", label: \"颜色\" }");
-    expect(result).not.toContain("{ id: \"versions\", label: \"版本\" }");
-    expect(result).toContain("className=\"workbench-panel ");
-    expect(result).not.toContain("role=\"tablist\"");
-    expect(result).toContain("onDoubleClick={() => addQuickColor(color.id)}");
-    expect(result).toContain("<small>双击添加颜色</small>");
-    expect(normalizedCss).toContain(
-      ".workbench-toolbar:has([aria-expanded=true]) { z-index: 8; overflow: visible;",
-    );
-    expect(result).toContain(
-      "aria-label={panelOpen ? \"收起设置\" : \"展开设置\"}",
-    );
-    expect(result).not.toContain("MoreHorizontal");
-    expect(result).not.toContain("应用调整");
-    expect(result).not.toContain("整体调整");
-    expect(result).not.toContain(">重新生成图纸</h2>");
-    expect(result).not.toContain("可用色板");
-    expect(result).toContain("颜色合并程度");
-    expect(result).toContain("轮廓增强");
-    expect(result).toContain("纯色块");
-    expect(result).toContain("自然平均");
-    expect(result.indexOf("轮廓增强")).toBeLessThan(
-      result.indexOf("自然平均"),
-    );
-    expect(normalizedCss).toContain(
-      ".panel-processing-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));",
+    expect(workbenchSource).not.toContain("MoreHorizontal");
+    expect(workbenchSource).not.toContain("应用调整");
+    expect(workbenchSource).not.toContain("整体调整");
+    expect(workbenchSource).not.toContain(">重新生成图纸</h2>");
+    expect(inspectorPanel).toContain("颜色合并程度");
+    expect(workbenchControls).toContain("轮廓增强");
+    expect(workbenchControls).toContain("纯色块");
+    expect(workbenchControls).toContain("自然平均");
+    expect(workbenchControls.indexOf("轮廓增强")).toBeLessThan(
+      workbenchControls.indexOf("自然平均"),
     );
     expect(result).toContain("scheduleAdjustments");
-    expect(result).toContain("<fieldset className=\"panel-palette\">");
-    expect(result).toContain("aria-label=\"选择拼豆颜色\"");
-    expect(normalizedCss).toContain(".panel-palette-picker { height: 152px;");
-    expect(result).not.toContain("颜色与用量");
-    expect(result).not.toContain("搜索色号或名称");
+    expect(paletteRail).toContain("aria-label=\"选择拼豆颜色\"");
   });
 
   it("设置页可以二次确认删除当前图纸并返回首页", () => {
@@ -391,39 +385,29 @@ describe("统一图纸工作台", () => {
   });
 
   it("设置面板使用紧凑的背景开关和手机上下分区", () => {
-    expect(result).toContain("<Switch");
-    expect(result).toContain("checked={draftSettings.background === \"plain\"}");
-    expect(result).toContain("<strong>水平镜像</strong>");
-    expect(result).toContain("checked={draftSettings.mirror}");
-    expect(result).toContain("aria-label=\"水平镜像图纸\"");
-    expect(result).not.toContain("label: \"去除纯色背景\"");
-    expect(result).toContain("applied && JSON.stringify");
+    expect(inspectorPanel).toContain("<Switch");
+    expect(inspectorPanel).toContain("checked={draftSettings.background === \"plain\"}");
+    expect(inspectorPanel).toContain("<strong>水平镜像</strong>");
+    expect(inspectorPanel).toContain("checked={draftSettings.mirror}");
+    expect(inspectorPanel).toContain("aria-label=\"水平镜像图纸\"");
+    expect(result).toContain("applied");
     expect(result).toContain("\"warning\"");
-    expect(result).toContain("data-tone={busy ? \"busy\" : noticeTone}");
-    expect(result).toContain("element.scrollWidth > element.clientWidth");
-    expect(result).toContain("<OverflowTooltip text={notice} />");
-    expect(result).toContain("delay={0}");
-    expect(result).toContain("open={open}");
-    expect(result).toContain("max-[980px]:max-w-[calc(100%-16px)]!");
+    expect(stageChrome).toContain("data-tone={busy ? \"busy\" : noticeTone}");
+    expect(workbenchControls).toContain("element.scrollWidth > element.clientWidth");
+    expect(stageChrome).toContain("<OverflowTooltip text={notice} />");
+    expect(workbenchControls).toContain("delay={0}");
+    expect(workbenchControls).toContain("open={open}");
     expect(normalizedCss).toContain(
-      ".workbench-status[data-tone=warning]",
+      ".workbench-status-pill[data-tone=warning]",
     );
-    expect(normalizedCss).toContain(
-      ".workbench-status:has([data-slot=tooltip-trigger]), .workbench-status [data-slot=tooltip-trigger] { pointer-events: auto;",
-    );
-    expect(normalizedCss).toContain(".panel-switch-row");
-    expect(normalizedCss).toContain(
-      ".panel-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));",
-    );
-    expect(result).toContain("max-[641px]:static!");
-    expect(result).toContain("max-[641px]:max-h-none!");
+    expect(normalizedCss).toContain(".workbench-option-rows");
     expect(result).not.toContain("workbench-sheet-backdrop");
   });
 
   it("AI 图纸生成后不再提供重新生成入口", () => {
-    expect(result).not.toContain("重新生成");
-    expect(result).not.toContain("生成新图纸");
-    expect(result).not.toContain("AiSettingsDialog");
+    expect(workbenchSource).not.toContain("重新生成");
+    expect(workbenchSource).not.toContain("生成新图纸");
+    expect(workbenchSource).not.toContain("AiSettingsDialog");
     expect(normalizedCss).not.toContain(".panel-ai-source");
     expect(normalizedCss).not.toContain(".panel-ai-picker");
   });
@@ -475,26 +459,18 @@ describe("统一图纸工作台", () => {
     expect(prepare).toContain("onModeChange(mode)");
   });
 
-  it("平板和桌面使用右侧抽屉，手机同时显示画布和设置区", () => {
+  it("桌面使用三栏布局，平板收起左侧为抽屉，手机上下分区", () => {
     expect(result).toContain(
-      "min-[642px]:[&.has-panel]:grid-cols-[minmax(0,1fr)_var(--workbench-panel-width)]!",
-    );
-    expect(css.match(/\.workbench-panel \{([^}]*)\}/)?.[1]).toContain(
-      "position: fixed",
-    );
-    expect(css.match(/\.workbench-panel \{([^}]*)\}/)?.[1]).toContain(
-      "bottom: 0",
+      "min-[1120px]:grid-cols-[var(--workbench-rail-width)_minmax(0,1fr)_var(--workbench-panel-width)]",
     );
     expect(result).toContain(
-      "max-[641px]:[&.has-panel]:grid-rows-[minmax(300px,50dvh)_minmax(0,1fr)]!",
+      "min-[768px]:max-[1119px]:grid-cols-[minmax(0,1fr)_var(--workbench-panel-width)]",
     );
     expect(result).toContain(
-      "max-[641px]:inset-[calc(var(--workbench-control-size)*2+32px)_8px_8px]!",
+      "max-[767px]:grid-rows-[minmax(280px,50dvh)_minmax(0,1fr)]",
     );
-    expect(result).toContain("max-[641px]:p-2!");
-    expect(result).toContain("max-[641px]:bottom-3!");
-    expect(result).not.toContain("workbench-sheet-backdrop");
-    expect(result).toContain("max-[641px]:h-[calc(100dvh-56px)]!");
+    expect(result).toContain("workbench-mobile-panel");
+    expect(result).toContain("max-[767px]:h-[calc(100dvh-56px)]!");
     expect(layout).toContain("max-[641px]:[&_button]:min-h-11");
     expect(css).not.toMatch(/@media\s*\((?:max|min)-width/);
   });
