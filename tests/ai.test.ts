@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PIXEL_ART_PROMPT } from "../app/api/gemini/image/route";
-import { aiOutputSize, restoreSourceColors, snapAiPixelGrid } from "../lib/ai";
+import { buildPixelArtPrompt, PIXEL_ART_PROMPT } from "../app/api/gemini/image/route";
+import {
+  aiOutputSize,
+  extractLogicalPixelGrid,
+  restoreSourceColors,
+  snapAiPixelGrid,
+  trimLogicalMargin,
+} from "../lib/ai";
 import { isFreeQuotaError } from "../worker/src/index";
 
 describe("AI 图片尺寸", () => {
@@ -43,25 +49,41 @@ describe("AI 图片尺寸", () => {
     ]);
   });
 
-  it("三个 AI 服务共用拼豆粗像素稿要求", () => {
+  it("三个 AI 服务共用可配置的拼豆像素画重绘与忠实像素提示词", () => {
     const worker = readFileSync(
       new URL("../worker/src/index.ts", import.meta.url),
       "utf8",
     );
     expect(worker).toContain("modelInput.set(\"guidance\", \"1\")");
     for (const prompt of [worker, PIXEL_ART_PROMPT]) {
-      expect(prompt).toContain("chunky square pixel clusters");
-      expect(prompt).toContain("strict image-to-image conversion");
-      expect(prompt).toContain("BACKGROUND LOCK");
-      expect(prompt).toContain("COLOR LOCK");
-      expect(prompt).toContain("A solid background must remain");
-      expect(prompt).toContain("Do not color-grade");
-      expect(prompt).toContain("Color reduction is handled later by the app");
-      expect(prompt).not.toContain("12 to 20 colors");
-      expect(prompt).toContain("No visible grid lines");
+      expect(prompt).toContain("deliberate square-pixel sprite art");
+      expect(prompt).toContain("1-logical-pixel dark colored outlines");
+      expect(prompt).toContain("#FFFFFF");
+      expect(prompt).toContain("no visible grid lines");
       expect(prompt).not.toContain("#ff00ff");
-      expect(prompt).not.toContain("#FFFFFF");
     }
+
+    const customIllustration = buildPixelArtPrompt({
+      style: "pixel-illustration",
+      targetSize: 64,
+      maxColors: 18,
+      removeBackground: true,
+      preserveDetails: "蓝眼睛、小嘴巴",
+    });
+    expect(customIllustration).toContain("about 64 logical square pixels");
+    expect(customIllustration).toContain("at most about 18 visually distinct solid colors");
+    expect(customIllustration).toContain("蓝眼睛、小嘴巴");
+    expect(customIllustration).toContain("#FFFFFF");
+
+    const faithful = buildPixelArtPrompt({
+      style: "faithful-pixel",
+      targetSize: 48,
+      removeBackground: false,
+    });
+    expect(faithful).toContain("about 48 logical square pixels");
+    expect(faithful).toContain("BACKGROUND LOCK");
+    expect(faithful).toContain("COLOR LOCK");
+    expect(faithful).not.toContain("#FFFFFF");
   });
 
   it("只把免费额度或费用上限识别为额度耗尽", () => {
@@ -111,5 +133,42 @@ describe("AI 图片尺寸", () => {
     expect(result.stepY).toBe(block);
     // Border pixel (0, 0) of cell (0, 0) should be snapped cleanly back to red [240, 60, 60]
     expect([...result.data.slice(0, 3)]).toEqual([240, 60, 60]);
+    expect(result.gridWidth).toBe(cells);
+    expect(result.gridHeight).toBe(cells);
+  });
+
+  it("在非整数逻辑像素步长下准确锁定基频而不是倍频，并支持裁切多余白边", () => {
+    // 20 logical cells rendered onto a 303px canvas -> fractional step 15.15px with 3-cell white margin
+    const size = 303;
+    const logicalCells = 20;
+    const step = size / logicalCells;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      const cy = Math.min(logicalCells - 1, Math.floor(y / step));
+      for (let x = 0; x < size; x += 1) {
+        const cx = Math.min(logicalCells - 1, Math.floor(x / step));
+        const inSubject = cx >= 3 && cx <= 16 && cy >= 3 && cy <= 16;
+        const color = !inSubject
+          ? [255, 255, 255, 255]
+          : (cx + cy) % 2 === 0
+              ? [240, 140, 40, 255]
+              : [90, 35, 30, 255];
+        pixels.set(color, (y * size + x) * 4);
+      }
+    }
+    const extracted = extractLogicalPixelGrid(pixels, size, size, {
+      trimMargin: true,
+      renderFull: false,
+    });
+    expect(extracted.snapped).toBe(true);
+    // Must detect fundamental ~15.15px (NOT 30.3px 2x harmonic)
+    expect(Math.abs(extracted.stepX - step)).toBeLessThan(0.5);
+    expect(Math.abs(extracted.stepY - step)).toBeLessThan(0.5);
+    // Subject is 14x14 + 1px padding on each side = 16x16
+    expect(extracted.gridWidth).toBe(16);
+    expect(extracted.gridHeight).toBe(16);
+
+    const noTrim = trimLogicalMargin(extracted.gridData, extracted.gridWidth, extracted.gridHeight, 1);
+    expect(noTrim.trimmed).toBe(false);
   });
 });

@@ -150,6 +150,60 @@ export function createBackgroundMask(
     }
   }
 
+  // Stage 2: Peel soft neutral/warm drop shadows and faint watermarks on light white backgrounds
+  if (neutralLight && width >= 32 && height >= 32) {
+    const shadowQueue = new Int32Array(total);
+    let shadowHead = 0;
+    let shadowTail = 0;
+    for (let index = 0; index < total; index += 1) {
+      if (!visited[index]) continue;
+      const x = index % width;
+      const y = Math.floor(index / width);
+      if (
+        (x > 0 && !visited[index - 1])
+        || (x + 1 < width && !visited[index + 1])
+        || (y > 0 && !visited[index - width])
+        || (y + 1 < height && !visited[index + width])
+      ) {
+        shadowQueue[shadowTail++] = index;
+      }
+    }
+    const isSoftShadow = (next: number, parent: number) => {
+      const offset = next * 4;
+      const parentOffset = parent * 4;
+      if (pixels[offset + 3] < 36) return false;
+      const r = pixels[offset];
+      const g = pixels[offset + 1];
+      const b = pixels[offset + 2];
+      if (r < 175 || g < 165 || b < 155) return false;
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 34) return false;
+      const stepDiff
+        = Math.abs(r - pixels[parentOffset])
+          + Math.abs(g - pixels[parentOffset + 1])
+          + Math.abs(b - pixels[parentOffset + 2]);
+      if (stepDiff > 45) return false;
+      const [l, a, lb] = rgbToLab([r, g, b]);
+      return l >= 78 && Math.hypot(a, lb) <= 13;
+    };
+    while (shadowHead < shadowTail) {
+      const index = shadowQueue[shadowHead++];
+      const x = index % width;
+      const y = Math.floor(index / width);
+      const neighbors = [
+        x > 0 ? index - 1 : -1,
+        x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1,
+        y + 1 < height ? index + width : -1,
+      ];
+      for (const next of neighbors) {
+        if (next >= 0 && !visited[next] && isSoftShadow(next, index)) {
+          visited[next] = 1;
+          shadowQueue[shadowTail++] = next;
+        }
+      }
+    }
+  }
+
   // Trim 1px anti-aliased background fringe on real-sized images without eroding sharp dark outlines
   if (width >= 32 && height >= 32) {
     const fringeTolSq = euclidTolSq * 1.9;
@@ -170,7 +224,18 @@ export function createBackgroundMask(
         const dg = pixels[offset + 1] - baseG;
         const db = pixels[offset + 2] - baseB;
         const distSq = dr * dr + dg * dg + db * db;
-        if (distSq <= fringeTolSq && bgNeighbors >= 2) fringe.push(index);
+        if (distSq <= fringeTolSq && bgNeighbors >= 2) {
+          fringe.push(index);
+          continue;
+        }
+        if (neutralLight && pixels[offset] >= 172 && pixels[offset + 1] >= 164 && pixels[offset + 2] >= 156) {
+          const [l, a, lb] = rgbToLab([
+            pixels[offset],
+            pixels[offset + 1],
+            pixels[offset + 2],
+          ]);
+          if (l >= 77 && Math.hypot(a, lb) <= 12) fringe.push(index);
+        }
       }
     }
     for (const index of fringe) visited[index] = 1;
@@ -226,10 +291,8 @@ export function removeBackgroundCells(
     medianChannel(2),
   ];
   const backgroundLab = rgbToLab(background);
-  const tolerance
-    = luminance(...background) > 225 && saturation(...background) < 0.08
-      ? 11
-      : 6.5;
+  const neutralLight = luminance(...background) > 225 && saturation(...background) < 0.08;
+  const tolerance = neutralLight ? 11 : 6.5;
 
   const isSimilar = (index: number) => {
     const offset = index * 4;
@@ -239,7 +302,8 @@ export function removeBackgroundCells(
       pixels[offset + 1],
       pixels[offset + 2],
     ]);
-    return colorDistance(lab, backgroundLab) <= tolerance;
+    if (colorDistance(lab, backgroundLab) <= tolerance) return true;
+    return neutralLight && lab[0] >= 81 && Math.hypot(lab[1], lab[2]) <= 12;
   };
   const matchingCorners = cornerIndices.filter(index =>
     pixels[index * 4 + 3] >= 36 && isSimilar(index),
@@ -307,4 +371,24 @@ export async function removePlainBackground(
   }
   context.putImageData(output, 0, 0);
   return canvas.toDataURL("image/png");
+}
+
+export async function tryRemovePlainBackground(
+  dataUrl: string,
+  onProgress?: (message: string) => void,
+) {
+  try {
+    const cleaned = await removePlainBackground(dataUrl, onProgress);
+    return { dataUrl: cleaned, removed: true };
+  }
+  catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (
+      message.includes("背景不够统一")
+      || message.includes("没有可靠识别")
+    ) {
+      return { dataUrl, removed: false };
+    }
+    throw error;
+  }
 }

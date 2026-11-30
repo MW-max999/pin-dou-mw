@@ -1,5 +1,8 @@
 import { Buffer } from "node:buffer";
-import { PIXEL_ART_PROMPT } from "../../../../lib/ai-prompt";
+import {
+  buildPixelArtPrompt,
+  parseAiPromptForm,
+} from "../../../../lib/ai-prompt";
 
 export const OPENAI_IMAGE_MODEL = "gpt-image-2";
 const OPENAI_IMAGE_URL = "https://api.openai.com/v1/images/edits";
@@ -49,9 +52,10 @@ export async function POST(request: Request) {
     return errorResponse("图片格式不支持或文件过大。", 400);
   }
 
+  const prompt = buildPixelArtPrompt(parseAiPromptForm(form));
   const upstream = new FormData();
   upstream.set("model", OPENAI_IMAGE_MODEL);
-  upstream.set("prompt", PIXEL_ART_PROMPT);
+  upstream.set("prompt", prompt);
   upstream.set("quality", "medium");
   upstream.set("output_format", "png");
   upstream.append("image[]", image, image.name || "source.png");

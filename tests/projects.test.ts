@@ -43,4 +43,14 @@ describe("作品数据", () => {
     expect(normalized.pattern).toBe(current.pattern);
     expect(normalized).not.toHaveProperty("versions");
   });
+
+  it("未记录平涂或自动描边的旧作品安全保持关闭状态", () => {
+    const legacy = project();
+    const rawSettings = { ...legacy.settings };
+    delete rawSettings.flatShading;
+    delete rawSettings.outlineMode;
+    const normalized = normalizeProject({ ...legacy, settings: rawSettings });
+    expect(normalized.settings.flatShading).toBe(false);
+    expect(normalized.settings.outlineMode).toBe("none");
+  });
 });

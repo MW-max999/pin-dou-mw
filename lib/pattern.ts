@@ -3,11 +3,16 @@ import type {
   BeadColor,
   DitheringMode,
   GenerationSettings,
+  OutlineMode,
   Pattern,
   ProcessingMode,
   SourceTransform,
 } from "./types";
-import { removeBackgroundCells, removePlainBackground } from "./background";
+import {
+  removeBackgroundCells,
+  removePlainBackground,
+  tryRemovePlainBackground,
+} from "./background";
 import {
   BEAD_COLORS,
   beadById,
@@ -87,6 +92,15 @@ export async function removeBackground(
 ) {
   if (mode === "keep") return dataUrl;
   return removePlainBackground(dataUrl, onProgress);
+}
+
+export async function tryRemoveBackground(
+  dataUrl: string,
+  mode: BackgroundMode,
+  onProgress?: (message: string) => void,
+) {
+  if (mode === "keep") return { dataUrl, removed: false };
+  return tryRemovePlainBackground(dataUrl, onProgress);
 }
 
 export function cropAreaPixels(
@@ -289,6 +303,7 @@ export function mardPalette(
 type WeightedPoint = {
   color: BeadColor;
   weight: number;
+  coherent: number;
   sumL: number;
   sumA: number;
   sumB: number;
@@ -296,20 +311,25 @@ type WeightedPoint = {
 
 function choosePalette(
   pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
   maxColors: number,
   availableColors: readonly BeadColor[] = CORE_BEAD_COLORS,
   colorMerge = 0,
 ) {
   const buckets = new Map<string, WeightedPoint>();
+  const cellIds = Array<string | null>(width * height).fill(null);
   let totalOpaque = 0;
 
-  for (let index = 0; index < pixels.length; index += 4) {
+  for (let i = 0; i < width * height; i += 1) {
+    const index = i * 4;
     if (pixels[index + 3] < ALPHA_THRESHOLD) continue;
     totalOpaque += 1;
     const r = pixels[index];
     const g = pixels[index + 1];
     const b = pixels[index + 2];
     const color = nearestBead({ r, g, b }, availableColors);
+    cellIds[i] = color.id;
     const lab = rgbToLab([r, g, b]);
     const existing = buckets.get(color.id);
     if (existing) {
@@ -322,6 +342,7 @@ function choosePalette(
       buckets.set(color.id, {
         color,
         weight: 1,
+        coherent: 0,
         sumL: lab[0],
         sumA: lab[1],
         sumB: lab[2],
@@ -332,11 +353,49 @@ function choosePalette(
   const points = [...buckets.values()];
   if (points.length <= maxColors) return points.map(point => point.color);
 
+  // Measure spatial coherence per color bucket (8-connected neighbor within ΔE <= 16)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      const id = cellIds[idx];
+      if (!id) continue;
+      const lab = beadById(id).lab;
+      let hasNeighbor = false;
+      for (let dy = -1; dy <= 1 && !hasNeighbor; dy += 1) {
+        for (let dx = -1; dx <= 1 && !hasNeighbor; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const neighborId = cellIds[ny * width + nx];
+          if (
+            neighborId
+            && (neighborId === id || colorDistance(lab, beadById(neighborId).lab) <= 16)
+          ) {
+            hasNeighbor = true;
+          }
+        }
+      }
+      if (hasNeighbor) buckets.get(id)!.coherent += 1;
+    }
+  }
+
   const pointLabs = points.map(point => [
     point.sumL / point.weight,
     point.sumA / point.weight,
     point.sumB / point.weight,
   ] as [number, number, number]);
+
+  // Sublinear area weight + spatial coherence boost preserves salient small features (e.g. blue irises, highlights)
+  const effectiveWeights = Float64Array.from(points, (point, i) => {
+    const chroma = Math.hypot(pointLabs[i][1], pointLabs[i][2]);
+    const coherenceRatio = point.weight ? point.coherent / point.weight : 0;
+    const coherenceFactor
+      = point.weight >= 2 && coherenceRatio >= 0.35
+        ? (chroma >= 26 ? 1.15 : 1.0)
+        : 0.45;
+    return Math.pow(point.weight, 0.65) * coherenceFactor;
+  });
 
   // Seed with the highest-weight color
   const firstIndex = points.reduce(
@@ -384,7 +443,7 @@ function choosePalette(
         if (before === 0) continue;
         const dist = colorDistance(pointLabs[i], candidate.color.lab);
         if (dist < before)
-          gain += points[i].weight * (before * before - dist * dist);
+          gain += effectiveWeights[i] * (before * before - dist * dist);
       }
 
       if (colorMerge <= 0 || minSelectedDist > colorMerge) {
@@ -419,7 +478,7 @@ function choosePalette(
           const d = colorDistance(pointLabs[i], color.lab);
           if (d < best) best = d;
         }
-        sse += points[i].weight * best * best;
+        sse += effectiveWeights[i] * best * best;
       }
       return sse;
     };
@@ -430,6 +489,7 @@ function choosePalette(
       const clusterA = new Float64Array(selected.length);
       const clusterB = new Float64Array(selected.length);
       const clusterW = new Float64Array(selected.length);
+      const clusterPixels = new Float64Array(selected.length);
 
       for (let i = 0; i < points.length; i += 1) {
         let nearestIndex = 0;
@@ -441,17 +501,26 @@ function choosePalette(
             nearestIndex = k;
           }
         }
-        clusterL[nearestIndex] += points[i].sumL;
-        clusterA[nearestIndex] += points[i].sumA;
-        clusterB[nearestIndex] += points[i].sumB;
-        clusterW[nearestIndex] += points[i].weight;
+        const w = effectiveWeights[i];
+        clusterL[nearestIndex] += pointLabs[i][0] * w;
+        clusterA[nearestIndex] += pointLabs[i][1] * w;
+        clusterB[nearestIndex] += pointLabs[i][2] * w;
+        clusterW[nearestIndex] += w;
+        clusterPixels[nearestIndex] += points[i].weight;
       }
 
       let improved = false;
       for (let k = 0; k < selected.length; k += 1) {
         if (clusterW[k] === 0) continue;
-        // Protect crisp pure black/white anchor beads from being washed out into muddy gray/brown
+        // Protect crisp pure black/white anchor beads and small vivid accent clusters from washing out
         const currentL = selected[k].lab[0];
+        const currentChroma = Math.hypot(selected[k].lab[1], selected[k].lab[2]);
+        if (
+          clusterPixels[k] <= Math.max(12, totalOpaque * 0.015)
+          && currentChroma >= 25
+        ) {
+          continue;
+        }
         const centroid: [number, number, number] = [
           clusterL[k] / clusterW[k],
           clusterA[k] / clusterW[k],
@@ -763,6 +832,172 @@ function mapWithFloydSteinbergDithering(
   return cells;
 }
 
+function hasTransparentBorder(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+) {
+  for (let x = 0; x < width; x += 1) {
+    if (pixels[x * 4 + 3] < ALPHA_THRESHOLD) return true;
+    if (pixels[((height - 1) * width + x) * 4 + 3] < ALPHA_THRESHOLD) return true;
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    if (pixels[y * width * 4 + 3] < ALPHA_THRESHOLD) return true;
+    if (pixels[(y * width + width - 1) * 4 + 3] < ALPHA_THRESHOLD) return true;
+  }
+  return false;
+}
+
+export function applyPatternOutline(
+  cells: Array<string | null>,
+  width: number,
+  height: number,
+  outlineMode: OutlineMode = "auto",
+  availableColors: readonly BeadColor[] = CORE_BEAD_COLORS,
+  maxColors?: number,
+) {
+  if (outlineMode === "none" || !availableColors.length) return cells;
+  const total = width * height;
+  const outerBg = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const enqueue = (index: number) => {
+    if (!cells[index] && !outerBg[index]) {
+      outerBg[index] = 1;
+      queue[tail++] = index;
+    }
+  };
+  for (let x = 0; x < width; x += 1) {
+    enqueue(x);
+    enqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    enqueue(y * width);
+    enqueue(y * width + width - 1);
+  }
+  while (head < tail) {
+    const index = queue[head++];
+    const x = index % width;
+    const y = Math.floor(index / width);
+    if (x > 0) enqueue(index - 1);
+    if (x + 1 < width) enqueue(index + 1);
+    if (y > 0) enqueue(index - width);
+    if (y + 1 < height) enqueue(index + width);
+  }
+  // No outer transparent background (e.g. full-bleed photo) -> never draw an artificial box frame
+  if (tail === 0) return cells;
+
+  const fixedColor
+    = outlineMode === "black"
+      ? (availableColors.find(color => color.id === "H7")
+        ?? nearestBeadByLab([0, 0, 0], availableColors))
+      : outlineMode === "brown"
+        ? nearestBeadByLab([18, 16, 12], availableColors)
+        : null;
+
+  const entries: Array<{ index: number; bead: BeadColor }> = [];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!outerBg[index]) continue;
+      const neighbors: BeadColor[] = [];
+      if (x > 0 && cells[index - 1]) neighbors.push(beadById(cells[index - 1]));
+      if (x + 1 < width && cells[index + 1])
+        neighbors.push(beadById(cells[index + 1]));
+      if (y > 0 && cells[index - width])
+        neighbors.push(beadById(cells[index - width]));
+      if (y + 1 < height && cells[index + width])
+        neighbors.push(beadById(cells[index + width]));
+      if (!neighbors.length) continue;
+
+      if (outlineMode === "auto") {
+        // Avoid double-thickening edges that already have dark outlines
+        if (neighbors.every(color => color.lab[0] < 30)) continue;
+        const nonDark = neighbors.filter(color => color.lab[0] >= 30);
+        const source = nonDark.length ? nonDark : neighbors;
+        const avgL = source.reduce((sum, color) => sum + color.lab[0], 0) / source.length;
+        const avgA = source.reduce((sum, color) => sum + color.lab[1], 0) / source.length;
+        const avgB = source.reduce((sum, color) => sum + color.lab[2], 0) / source.length;
+        // Keep warm yellows/oranges anchored to rich warm dark brown rather than muddy olive green
+        const targetL = Math.max(15, Math.min(26, avgL * 0.32));
+        const chroma = Math.hypot(avgA, avgB);
+        const scaledChroma = Math.min(chroma * 0.42, 22);
+        const scale = chroma > 1e-4 ? scaledChroma / chroma : 0;
+        let targetA = avgA * scale;
+        let targetB = avgB * scale;
+        if (avgB > 12 && avgA > -14) {
+          targetA = Math.max(targetA, Math.max(8, targetB * 0.65));
+          targetB = Math.min(targetB, 18);
+        }
+        entries.push({
+          index,
+          bead: nearestBeadByLab([targetL, targetA, targetB], availableColors),
+        });
+      }
+      else if (fixedColor) {
+        if (neighbors.every(color => color.id === fixedColor.id)) continue;
+        entries.push({ index, bead: fixedColor });
+      }
+    }
+  }
+  if (!entries.length) return cells;
+
+  const existingIds = new Set(cells.filter((id): id is string => Boolean(id)));
+  const outlineCounts = new Map<string, number>();
+  for (const entry of entries)
+    outlineCounts.set(entry.bead.id, (outlineCounts.get(entry.bead.id) ?? 0) + 1);
+
+  const remap = new Map<string, string>();
+  if (outlineMode === "auto") {
+    const reps: string[] = [];
+    for (const [id] of [...outlineCounts].sort((a, b) => b[1] - a[1])) {
+      const lab = beadById(id).lab;
+      const existing = reps.find(
+        candidate => colorDistance(lab, beadById(candidate).lab) <= 16,
+      );
+      if (existing) remap.set(id, existing);
+      else reps.push(id);
+    }
+  }
+
+  // Honor maxColors budget cleanly when specified
+  if (maxColors !== undefined && maxColors >= 1) {
+    const allowedNew = Math.max(0, maxColors - existingIds.size);
+    const mappedCounts = new Map<string, number>();
+    for (const entry of entries) {
+      const finalId = remap.get(entry.bead.id) ?? entry.bead.id;
+      mappedCounts.set(finalId, (mappedCounts.get(finalId) ?? 0) + 1);
+    }
+    const newIds = [...mappedCounts]
+      .filter(([id]) => !existingIds.has(id))
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+    if (newIds.length > allowedNew) {
+      const keptPool = [
+        ...existingIds,
+        ...newIds.slice(0, allowedNew),
+      ].map(id => beadById(id));
+      const overflow = new Set(newIds.slice(allowedNew));
+      for (const [origId] of outlineCounts) {
+        const currentId = remap.get(origId) ?? origId;
+        if (overflow.has(currentId) && keptPool.length) {
+          remap.set(
+            origId,
+            nearestBeadByLab(beadById(currentId).lab, keptPool).id,
+          );
+        }
+      }
+    }
+  }
+
+  const next = [...cells];
+  for (const entry of entries)
+    next[entry.index] = remap.get(entry.bead.id) ?? entry.bead.id;
+  return next;
+}
+
 export function imageDataToCells(
   pixels: Uint8ClampedArray,
   width: number,
@@ -772,13 +1007,22 @@ export function imageDataToCells(
   availableColors: readonly BeadColor[] = CORE_BEAD_COLORS,
   colorMerge = 5,
   dithering: DitheringMode = "none",
+  outlineMode: OutlineMode = "none",
 ) {
   if (pixels.length !== width * height * 4)
     throw new Error("图片像素数据不完整。请重新选择图片。");
+  const cappedMaxColors = Math.max(1, Math.min(291, maxColors));
+  const outlineActive
+    = outlineMode !== "none" && hasTransparentBorder(pixels, width, height);
+  const outlineReserve = outlineActive && cappedMaxColors >= 6
+    ? (outlineMode === "auto" ? 2 : 1)
+    : 0;
   const mergeThreshold = Math.max(0, Math.min(30, colorMerge));
   const palette = choosePalette(
     pixels,
-    Math.max(1, Math.min(291, maxColors)),
+    width,
+    height,
+    Math.max(1, cappedMaxColors - outlineReserve),
     availableColors,
     mergeThreshold,
   );
@@ -811,7 +1055,105 @@ export function imageDataToCells(
       cells = consolidateRareColors(cells, width, 2, 14);
   }
 
-  return mergeSimilarColors(cells, mergeThreshold);
+  cells = mergeSimilarColors(cells, mergeThreshold);
+  if (outlineActive) {
+    cells = applyPatternOutline(
+      cells,
+      width,
+      height,
+      outlineMode,
+      availableColors,
+      cappedMaxColors,
+    );
+  }
+  return cells;
+}
+
+export function bilateralFilterPixels(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  iterations = 2,
+  radius = 2,
+  sigmaSpace = 2.0,
+  sigmaColor = 32,
+) {
+  if (pixels.length !== width * height * 4 || width < 4 || height < 4)
+    return pixels;
+  const diameter = radius * 2 + 1;
+  const spatial = new Float32Array(diameter * diameter);
+  let k = 0;
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      spatial[k++] = Math.exp(-(dx * dx + dy * dy) / (2 * sigmaSpace * sigmaSpace));
+    }
+  }
+  const rangeDenom = 2 * sigmaColor * sigmaColor;
+  const maxDistSq = Math.min(255 * 255 * 3, Math.ceil(rangeDenom * 6));
+  const rangeLut = new Float32Array(maxDistSq + 1);
+  for (let d = 0; d <= maxDistSq; d += 1)
+    rangeLut[d] = Math.exp(-d / rangeDenom);
+
+  let src = new Uint8ClampedArray(pixels);
+  let dst = new Uint8ClampedArray(pixels.length);
+
+  for (let iter = 0; iter < iterations; iter += 1) {
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const centerOff = (y * width + x) * 4;
+        const ca = src[centerOff + 3];
+        if (ca < ALPHA_THRESHOLD) {
+          dst[centerOff] = src[centerOff];
+          dst[centerOff + 1] = src[centerOff + 1];
+          dst[centerOff + 2] = src[centerOff + 2];
+          dst[centerOff + 3] = ca;
+          continue;
+        }
+        const cr = src[centerOff];
+        const cg = src[centerOff + 1];
+        const cb = src[centerOff + 2];
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let sumW = 0;
+        let kIdx = 0;
+
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) {
+            kIdx += diameter;
+            continue;
+          }
+          const rowBase = ny * width;
+          for (let dx = -radius; dx <= radius; dx += 1) {
+            const sw = spatial[kIdx++];
+            const nx = x + dx;
+            if (nx < 0 || nx >= width) continue;
+            const no = (rowBase + nx) * 4;
+            if (src[no + 3] < ALPHA_THRESHOLD) continue;
+            const dr = src[no] - cr;
+            const dg = src[no + 1] - cg;
+            const db = src[no + 2] - cb;
+            const distSq = dr * dr + dg * dg + db * db;
+            if (distSq > maxDistSq) continue;
+            const w = sw * rangeLut[distSq];
+            sumR += src[no] * w;
+            sumG += src[no + 1] * w;
+            sumB += src[no + 2] * w;
+            sumW += w;
+          }
+        }
+        dst[centerOff] = Math.round(sumR / sumW);
+        dst[centerOff + 1] = Math.round(sumG / sumW);
+        dst[centerOff + 2] = Math.round(sumB / sumW);
+        dst[centerOff + 3] = ca;
+      }
+    }
+    const swap = src;
+    src = dst;
+    dst = swap;
+  }
+  return src;
 }
 
 export function adjustImagePixels(
@@ -963,17 +1305,22 @@ function sampleTileStats(
   let feature: readonly [number, number, number, number] | null = null;
 
   if (modeLight > 75) {
-    const darkCutoff = Math.min(68, modeLight - 30);
+    const darkCutoff = Math.min(60, modeLight - 38);
     const darkSamples: TileSample[] = [];
     let darkWeight = 0;
     for (const sample of samples) {
-      const maxChan = Math.max(sample.r, sample.g, sample.b);
-      if (maxChan <= 96 && rgbLuminance(sample.r, sample.g, sample.b) <= darkCutoff) {
+      const lum = rgbLuminance(sample.r, sample.g, sample.b);
+      const sat = rgbSaturation(sample.r, sample.g, sample.b);
+      // Distinguish crisp dark lineart/eyes from saturated dark ambient occlusion shadows (e.g. dark green folds)
+      if (
+        lum <= darkCutoff
+        && (sat <= 0.42 || (lum <= 36 && modeLight - lum >= 48))
+      ) {
         darkSamples.push(sample);
         darkWeight += sample.weight;
       }
     }
-    if (darkSamples.length && darkWeight / totalWeight >= 0.16) {
+    if (darkSamples.length && darkWeight / totalWeight >= 0.18) {
       const darkRgb = dominantClusterColor(darkSamples);
       feature = [darkRgb[0], darkRgb[1], darkRgb[2], alpha];
     }
@@ -1043,7 +1390,39 @@ export function samplePixelTiles(
       const currentLab = labs[index];
       if (!currentLab) continue;
       if (features![index]) {
-        result.set(features![index]!, offset);
+        const feat = features![index]!;
+        const featLum = rgbLuminance(feat[0], feat[1], feat[2]);
+        const featSat = rgbSaturation(feat[0], feat[1], feat[2]);
+        // Demote isolated mid-dark chromatic shadow specks on real-sized grids while keeping crisp pupils/lines
+        if (width >= 8 && height >= 8 && featLum > 28 && featSat > 0.35) {
+          let hasDarkNeighbor = false;
+          for (const [nx, ny] of [
+            [x - 1, y],
+            [x + 1, y],
+            [x, y - 1],
+            [x, y + 1],
+          ]) {
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+            const nIdx = ny * width + nx;
+            if (features![nIdx]) {
+              hasDarkNeighbor = true;
+              break;
+            }
+            const nOff = nIdx * 4;
+            if (
+              averages[nOff + 3] >= ALPHA_THRESHOLD
+              && rgbLuminance(averages[nOff], averages[nOff + 1], averages[nOff + 2]) <= 68
+            ) {
+              hasDarkNeighbor = true;
+              break;
+            }
+          }
+          if (!hasDarkNeighbor) {
+            result.set(dominants!.subarray(offset, offset + 4), offset);
+            continue;
+          }
+        }
+        result.set(feat, offset);
         continue;
       }
       let contrast = 0;
@@ -1162,20 +1541,36 @@ function sampleSource(
   mode: ProcessingMode,
   contrast = 0,
   saturation = 0,
+  flatShading = false,
 ) {
+  // Exact 1:1 logical pixel fast-path (e.g. extracted AI pixel grid) avoids fractional resampling blur
+  if (source.width === width && source.height === height) {
+    const context = source.getContext("2d", { willReadFrequently: true });
+    if (context) {
+      return adjustImagePixels(
+        context.getImageData(0, 0, width, height).data,
+        contrast,
+        saturation,
+      );
+    }
+  }
+
+  const scale = flatShading ? 4 : 8;
   const canvas = document.createElement("canvas");
-  canvas.width = width * 8;
-  canvas.height = height * 8;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("当前浏览器无法处理图片，请更新浏览器后重试。");
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  const raw = adjustImagePixels(
+  let raw = adjustImagePixels(
     context.getImageData(0, 0, canvas.width, canvas.height).data,
     contrast,
     saturation,
   );
+  if (flatShading)
+    raw = bilateralFilterPixels(raw, canvas.width, canvas.height);
   return samplePixelTiles(raw, width, height, mode);
 }
 
@@ -1230,18 +1625,27 @@ export async function imageToPattern(
     settings.processingMode,
     settings.contrast ?? 0,
     settings.saturation ?? 0,
+    settings.flatShading ?? false,
   );
   if (settings.background === "plain")
     sampled = removeBackgroundCells(sampled, contentWidth, contentHeight);
+  const outlineMode: OutlineMode = settings.outlineMode ?? "none";
+  const hasBoardOuterSpace
+    = outlineMode !== "none"
+      && hasTransparentBorder(sampled, contentWidth, contentHeight);
+  const outlineReserve = hasBoardOuterSpace && settings.maxColors >= 6
+    ? (outlineMode === "auto" ? 2 : 1)
+    : 0;
   const content = imageDataToCells(
     sampled,
     contentWidth,
     contentHeight,
-    settings.maxColors,
+    Math.max(1, settings.maxColors - outlineReserve),
     settings.processingMode,
     availableColors,
     settings.colorMerge,
     settings.dithering ?? "none",
+    "none",
   );
   let cells: Array<string | null> = Array(width * height).fill(null);
   for (let row = 0; row < contentHeight; row += 1)
@@ -1250,6 +1654,16 @@ export async function imageToPattern(
       contentWidth,
       ...content.slice(row * contentWidth, (row + 1) * contentWidth),
     );
+  if (hasBoardOuterSpace) {
+    cells = applyPatternOutline(
+      cells,
+      width,
+      height,
+      outlineMode,
+      availableColors,
+      settings.maxColors,
+    );
+  }
   if (settings.mirror) cells = mirrorCells(cells, width);
   return {
     id: crypto.randomUUID(),

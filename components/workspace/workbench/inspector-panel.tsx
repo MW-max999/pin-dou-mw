@@ -6,7 +6,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { GenerationSettings } from "@/lib/types";
+import type { GenerationSettings, OutlineMode } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -14,6 +14,33 @@ import {
   PROCESSING_MODE_GUIDES,
   RangeSliderControl,
 } from "@/components/workspace/workbench/workbench-controls";
+
+const OUTLINE_OPTIONS: ReadonlyArray<{
+  id: OutlineMode;
+  title: string;
+  description: string;
+}> = [
+  {
+    id: "none",
+    title: "关闭",
+    description: "不额外添加外轮廓描边，保留原图边界。",
+  },
+  {
+    id: "auto",
+    title: "随色",
+    description: "沿去背主体外圈自动加深匹配同色系深色描边。",
+  },
+  {
+    id: "brown",
+    title: "深棕",
+    description: "统一温暖深棕外轮廓，更接近可爱像素画。",
+  },
+  {
+    id: "black",
+    title: "纯黑",
+    description: "统一黑色外轮廓，层次分明且易熨烫成型。",
+  },
+];
 
 const PALETTE_OPTIONS = [
   { size: 48, label: "48色" },
@@ -91,8 +118,12 @@ export function InspectorPanel({
   totalBeads,
 }: InspectorPanelProps) {
   const dithering = draftSettings.dithering ?? "none";
+  const outlineMode = draftSettings.outlineMode ?? "none";
+  const flatShading = Boolean(draftSettings.flatShading);
   const activeDitherInfo = DITHERING_OPTIONS.find(item => item.id === dithering)
     ?? DITHERING_OPTIONS[0];
+  const activeOutlineInfo = OUTLINE_OPTIONS.find(item => item.id === outlineMode)
+    ?? OUTLINE_OPTIONS[0];
   const contrast = draftSettings.contrast ?? 0;
   const saturation = draftSettings.saturation ?? 0;
   const advancedSummary = [
@@ -210,6 +241,18 @@ export function InspectorPanel({
                       </div>
                       <div className="workbench-option-row">
                         <div className="grid gap-0.5">
+                          <strong>平涂去渐变</strong>
+                          <small>保边柔化 3D 软光影，色块更干净</small>
+                        </div>
+                        <Switch
+                          aria-label="平涂去渐变"
+                          checked={flatShading}
+                          onCheckedChange={checked =>
+                            onUpdateSettings({ flatShading: checked })}
+                        />
+                      </div>
+                      <div className="workbench-option-row">
+                        <div className="grid gap-0.5">
                           <strong>水平镜像</strong>
                           <small>左右翻转图纸，方便反面熨烫对照</small>
                         </div>
@@ -224,6 +267,35 @@ export function InspectorPanel({
                   </div>
 
                   <div className="workbench-inspector-section">
+                    <fieldset className="grid gap-2 border-0 p-0">
+                      <legend className="workbench-legend-row">
+                        <span>自动描边</span>
+                        <small className="text-[11px] font-medium text-muted-foreground">
+                          {activeOutlineInfo.title}
+                        </small>
+                      </legend>
+                      <div
+                        className="workbench-segmented is-sub"
+                        role="group"
+                        aria-label="自动描边模式"
+                      >
+                        {OUTLINE_OPTIONS.map(item => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-pressed={outlineMode === item.id}
+                            onClick={() =>
+                              onUpdateSettings({ outlineMode: item.id })}
+                          >
+                            {item.title}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                        {activeOutlineInfo.description}
+                      </p>
+                    </fieldset>
+
                     <fieldset className="grid gap-2 border-0 p-0">
                       <legend className="workbench-legend-row">
                         <span>处理模式</span>

@@ -17,6 +17,8 @@ export type BeadColor = {
 
 export type ProcessingMode = "edge" | "dominant" | "average";
 export type DitheringMode = "none" | "bayer" | "floyd-steinberg";
+export type OutlineMode = "none" | "auto" | "brown" | "black";
+export type AiStyle = "pixel-illustration" | "faithful-pixel";
 export type BackgroundMode = "plain" | "keep";
 export type GenerationMode = "local" | "ai";
 export type SourceVariant
@@ -62,6 +64,8 @@ export type GenerationSettings = {
   dithering?: DitheringMode;
   contrast?: number;
   saturation?: number;
+  flatShading?: boolean;
+  outlineMode?: OutlineMode;
   colorMerge: number;
   background: BackgroundMode;
   mirror: boolean;
@@ -110,14 +114,16 @@ export const DEFAULT_TRANSFORM: SourceTransform = {
   offsetY: 0,
 };
 export const DEFAULT_SETTINGS: GenerationSettings = {
-  longestEdge: 65,
-  maxColors: 12,
+  longestEdge: 52,
+  maxColors: 16,
   paletteSize: 221,
   excludedColorIds: [],
   processingMode: "edge",
   dithering: "none",
   contrast: 0,
   saturation: 0,
+  flatShading: true,
+  outlineMode: "auto",
   colorMerge: 5,
   background: "plain",
   mirror: false,

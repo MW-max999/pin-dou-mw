@@ -110,4 +110,34 @@ describe("纯色背景识别", () => {
     expect(cleaned[(2 * width + 2) * 4 + 3]).toBe(255); // dark wall kept
     expect(cleaned[(3 * width + 3) * 4 + 3]).toBe(255); // enclosed interior white kept
   });
+
+  it("白底去背会剥离与底部连通的浅灰暖投影，同时保留主体和内部高光", () => {
+    const size = 48;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < pixels.length; i += 4)
+      pixels.set([255, 255, 255, 255], i);
+    // Warm orange subject in center (14..33, 12..30)
+    for (let y = 12; y <= 30; y += 1)
+      for (let x = 14; x <= 33; x += 1)
+        pixels.set([242, 148, 56, 255], (y * size + x) * 4);
+    // Soft neutral-warm floor shadow directly under the subject (y = 31..35)
+    const shadowRows = [
+      [212, 204, 198],
+      [222, 214, 210],
+      [232, 226, 223],
+      [242, 238, 236],
+      [249, 247, 246],
+    ];
+    for (let row = 0; row < shadowRows.length; row += 1) {
+      const y = 31 + row;
+      for (let x = 16; x <= 31; x += 1)
+        pixels.set([...shadowRows[row], 255], (y * size + x) * 4);
+    }
+
+    const mask = createBackgroundMask(pixels, size, size);
+    expect(mask[0]).toBe(1);
+    expect(mask[32 * size + 24]).toBe(1); // soft drop shadow removed
+    expect(mask[31 * size + 24]).toBe(1); // deepest soft shadow row removed
+    expect(mask[20 * size + 24]).toBe(0); // orange subject kept
+  });
 });

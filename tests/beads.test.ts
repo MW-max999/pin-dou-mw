@@ -15,6 +15,8 @@ import {
 import {
   adjustImagePixels,
   analyzePatternStructure,
+  applyPatternOutline,
+  bilateralFilterPixels,
   cleanFloatingBeads,
   fitPreviewSize,
   imageDataToCells,
@@ -147,11 +149,13 @@ describe("MARD 图纸核心处理", () => {
       true,
     );
     expect(DEFAULT_SETTINGS.paletteSize).toBe(221);
-    expect(DEFAULT_SETTINGS.longestEdge).toBe(65);
-    expect(DEFAULT_SETTINGS.maxColors).toBe(12);
+    expect(DEFAULT_SETTINGS.longestEdge).toBe(52);
+    expect(DEFAULT_SETTINGS.maxColors).toBe(16);
     expect(DEFAULT_SETTINGS.colorMerge).toBe(5);
     expect(DEFAULT_SETTINGS.processingMode).toBe("edge");
     expect(DEFAULT_SETTINGS.dithering).toBe("none");
+    expect(DEFAULT_SETTINGS.flatShading).toBe(true);
+    expect(DEFAULT_SETTINGS.outlineMode).toBe("auto");
     expect(DEFAULT_SETTINGS.mode).toBe("local");
     expect(DEFAULT_SETTINGS.mirror).toBe(false);
     for (const size of PALETTE_SIZES) {
@@ -481,5 +485,119 @@ describe("MARD 图纸核心处理", () => {
     expect(boosted[0]).toBeGreaterThan(pixels[0]);
     expect(boosted[4]).toBeLessThan(pixels[4]);
     expect(boosted[0] - boosted[1]).toBeGreaterThan(pixels[0] - pixels[1]);
+  });
+
+  it("轮廓增强不会把高饱和暗绿阴影误判为纯黑描边点", () => {
+    const pixels = new Uint8ClampedArray(8 * 8 * 4);
+    for (let y = 0; y < 8; y += 1)
+      for (let x = 0; x < 8; x += 1) {
+        // 20% saturated dark olive shadow inside bright green lettuce
+        const isShadow = y < 2 && x < 6;
+        const color = isShadow ? [42, 68, 20, 255] : [148, 198, 76, 255];
+        pixels.set(color, (y * 8 + x) * 4);
+      }
+    const edge = samplePixelTiles(pixels, 1, 1, "edge");
+    // Should stay green instead of dropping into dark shadow/black
+    expect(edge[1]).toBeGreaterThan(130);
+  });
+
+  it("显著色保护量化在大面积相近渐变下仍保留小面积蓝色眼睛等关键色", () => {
+    const width = 20;
+    const height = 20;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    // Large orange/yellow multi-shade body (388 cells across 6 warm shades)
+    const warmShades = [
+      beadById("A6").rgb,
+      beadById("A10").rgb,
+      beadById("A13").rgb,
+      beadById("A18").rgb,
+      beadById("A20").rgb,
+      beadById("G6").rgb,
+    ];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const shade = warmShades[Math.floor((y / height) * warmShades.length)];
+        pixels.set([...shade, 255], (y * width + x) * 4);
+      }
+    }
+    // Small coherent 3x4 vivid blue iris (12 cells)
+    const blueIris = beadById("C16").rgb;
+    for (let y = 6; y < 9; y += 1)
+      for (let x = 8; x < 12; x += 1)
+        pixels.set([...blueIris, 255], (y * width + x) * 4);
+
+    const cells = imageDataToCells(
+      pixels,
+      width,
+      height,
+      5,
+      "edge",
+      CORE_BEAD_COLORS,
+      4,
+    );
+    const blueCellId = cells[7 * width + 9];
+    expect(blueCellId).not.toBeNull();
+    const blueRgb = beadById(blueCellId).rgb;
+    // Retained iris must remain unmistakably blue (B significantly > R)
+    expect(blueRgb[2]).toBeGreaterThan(blueRgb[0] + 40);
+  });
+
+  it("平涂去渐变双边滤波会抹平柔和渐变并保持高对比边缘锐利", () => {
+    const width = 16;
+    const height = 8;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        // Left half: noisy soft orange gradient; Right half: crisp royal blue
+        const color = x < 8
+          ? [240 + (x % 2) * 8, 140 + x * 2, 40, 255]
+          : [30, 80, 220, 255];
+        pixels.set(color, (y * width + x) * 4);
+      }
+    }
+    const filtered = bilateralFilterPixels(pixels, width, height, 2, 2, 2, 32);
+    // Sharp boundary between x=7 (orange) and x=8 (blue) stays crisp
+    const leftEdge = (4 * width + 7) * 4;
+    const rightEdge = (4 * width + 8) * 4;
+    expect(filtered[leftEdge]).toBeGreaterThan(220);
+    expect(filtered[rightEdge + 2]).toBeGreaterThan(200);
+    // Soft jitter inside orange region is reduced
+    const a = filtered[(4 * width + 2) * 4];
+    const b = filtered[(4 * width + 3) * 4];
+    expect(Math.abs(a - b)).toBeLessThan(8);
+  });
+
+  it("自动描边为去背主体外圈生成随色深描边，不填充内部镂空且尊重颜色上限", () => {
+    const width = 9;
+    const height = 9;
+    const cells: Array<string | null> = Array(width * height).fill(null);
+    // Yellow/orange ring (2..6, 2..6) with enclosed 1x1 interior hole at (4, 4)
+    for (let y = 2; y <= 6; y += 1) {
+      for (let x = 2; x <= 6; x += 1) {
+        if (x === 4 && y === 4) continue;
+        cells[y * width + x] = y <= 4 ? "A5" : "B5"; // top half yellow, bottom half green
+      }
+    }
+    const autoOutlined = applyPatternOutline(cells, width, height, "auto", CORE_BEAD_COLORS, 6);
+    // Enclosed hole at (4, 4) must remain empty
+    expect(autoOutlined[4 * width + 4]).toBeNull();
+    // Top outer cell (4, 1) next to yellow A5 should be a dark warm brown (not olive green)
+    const topOutline = beadById(autoOutlined[1 * width + 4]);
+    expect(topOutline.lab[0]).toBeLessThan(35);
+    expect(topOutline.lab[1]).toBeGreaterThan(-2);
+    // Bottom outer cell (4, 7) next to green B5 should be a dark green
+    const bottomOutline = beadById(autoOutlined[7 * width + 4]);
+    expect(bottomOutline.lab[0]).toBeLessThan(35);
+    expect(bottomOutline.lab[1]).toBeLessThan(-4);
+    expect(new Set(autoOutlined.filter(Boolean)).size).toBeLessThanOrEqual(6);
+
+    // Black outline mode uses H7
+    const blackOutlined = applyPatternOutline(cells, width, height, "black", CORE_BEAD_COLORS);
+    expect(blackOutlined[1 * width + 4]).toBe("H7");
+    expect(blackOutlined[4 * width + 4]).toBeNull();
+
+    // Full-bleed image with no transparent outer border gets no artificial frame
+    const fullCells = Array<string | null>(16).fill("A5");
+    expect(applyPatternOutline(fullCells, 4, 4, "auto", CORE_BEAD_COLORS)).toEqual(fullCells);
   });
 });

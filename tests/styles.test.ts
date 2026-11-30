@@ -205,8 +205,11 @@ describe("统一图纸工作台", () => {
     expect(aiSettings).toContain("OpenAI API Key");
     expect(aiSettings).toContain("保存在当前浏览器");
     expect(aiSettings).toContain("不会写入作品或备份");
-    expect(aiSettings).toContain("AI 只做像素化并尽量保留原图颜色");
-    expect(prepare).not.toContain("AI 只做像素化并尽量保留原图颜色");
+    expect(aiSettings).toContain("支持拼豆像素画重绘与忠实像素化");
+    expect(prepare).not.toContain("支持拼豆像素画重绘与忠实像素化");
+    expect(prepare).toContain("拼豆重绘");
+    expect(prepare).toContain("忠实像素");
+    expect(prepare).toContain("参考格数");
     expect(aiSettings).toContain("hidden={provider !== \"cloudflare\"}");
     expect(aiSettings).toContain("hidden={provider !== \"openai\"}");
     expect(turnstile).toContain("\"appearance\": \"always\"");
@@ -219,6 +222,7 @@ describe("统一图纸工作台", () => {
       [prepare, result, aiSettings, ai].join("\n"),
     ).not.toContain("localStorage");
     expect(workspace).toContain("pindou-generation-mode-v1");
+    expect(workspace).toContain("pindou-ai-provider-v1");
   });
 
   it("Gemini 密钥保存在当前浏览器，清空后删除", () => {
@@ -447,17 +451,23 @@ describe("统一图纸工作台", () => {
     expect(prepare).toContain("dialog.current?.showModal()");
   });
 
-  it("AI 方案不去背景，避免背景识别失败阻断生成", () => {
-    expect(workspace).toContain(
-      "const settings = { ...draft.settings, background: \"keep\" as const };",
-    );
+  it("右侧参数面板包含平涂去渐变与自动描边控制", () => {
+    expect(inspectorPanel).toContain("<strong>平涂去渐变</strong>");
+    expect(inspectorPanel).toContain("<span>自动描边</span>");
+    expect(inspectorPanel).toContain("aria-label=\"自动描边模式\"");
+  });
+
+  it("生成时安全自动去纯色背景，遇到复杂背景自动回退保留不阻断生成", () => {
+    expect(workspace).toContain("tryRemoveBackground(");
+    expect(workspace).toContain("autoBackgroundFallback");
+    expect(workspace).toContain("effectiveSettings = { ...settings, background: \"keep\" }");
   });
 
   it("AI 处理文案说明正在处理图片，成功后可重新生成", () => {
     expect(prepare).toContain("<span className=\"eyebrow\">AI 图片处理</span>");
     expect(prepare).toContain("? \"正在处理图片\"");
     expect(prepare).toContain("今日免费额度已用完");
-    expect(prepare).toContain("改用 GPT Image");
+    expect(prepare).toContain("改用 Gemini / GPT Image");
     expect(prepare).not.toContain("正在为你整理图纸");
     expect(workspace).toContain("图片处理完成，请确认效果");
     const regenerate = prepare.indexOf("onClick={onRetry}");

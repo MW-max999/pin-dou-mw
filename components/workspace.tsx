@@ -38,6 +38,7 @@ import {
   prepareImageFile,
   removeBackground,
   renderGenerationSource,
+  tryRemoveBackground,
   validateImageFile,
 } from "@/lib/pattern";
 import { deleteProject, listProjects, saveProject } from "@/lib/projects";
@@ -64,6 +65,7 @@ type WorkspaceProps = {
 type SampleImage = { name: string; src: string };
 
 const GENERATION_MODE_KEY = "pindou-generation-mode-v1";
+const AI_PROVIDER_STORAGE_KEY = "pindou-ai-provider-v1";
 const GEMINI_KEY_STORAGE_KEY = "pindou-gemini-key-v1";
 const OPENAI_KEY_STORAGE_KEY = "pindou-openai-key-v1";
 
@@ -105,6 +107,21 @@ function savedOpenaiKey() {
   }
 }
 
+function savedAiProvider(): AiProvider {
+  if (typeof window === "undefined") return "cloudflare";
+  try {
+    const stored = window.localStorage.getItem(AI_PROVIDER_STORAGE_KEY);
+    if (stored === "cloudflare" || stored === "gemini" || stored === "openai")
+      return stored;
+    if (savedGeminiKey().trim()) return "gemini";
+    if (savedOpenaiKey().trim()) return "openai";
+    return "cloudflare";
+  }
+  catch {
+    return "cloudflare";
+  }
+}
+
 export function Workspace({
   initialProjectId,
 }: WorkspaceProps) {
@@ -117,7 +134,7 @@ export function Workspace({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [preferredMode, setPreferredMode] = useState(savedGenerationMode);
-  const [aiProvider, setAiProvider] = useState<AiProvider>("cloudflare");
+  const [aiProvider, setAiProvider] = useState<AiProvider>(savedAiProvider);
   const [geminiKey, setGeminiKey] = useState(savedGeminiKey);
   const [openaiKey, setOpenaiKey] = useState(savedOpenaiKey);
   const [aiCandidates, setAiCandidates] = useState<AiStyleCandidate[]>([]);
@@ -241,6 +258,14 @@ export function Workspace({
     try {
       if (value) window.localStorage.setItem(OPENAI_KEY_STORAGE_KEY, value);
       else window.localStorage.removeItem(OPENAI_KEY_STORAGE_KEY);
+    }
+    catch { /* private browsing or storage restrictions keep the current session working */ }
+  }
+
+  function rememberAiProvider(provider: AiProvider) {
+    setAiProvider(provider);
+    try {
+      window.localStorage.setItem(AI_PROVIDER_STORAGE_KEY, provider);
     }
     catch { /* private browsing or storage restrictions keep the current session working */ }
   }
@@ -403,32 +428,48 @@ export function Workspace({
     sourceVariant: SourceVariant,
     generatedSource?: Blob,
     processedDataUrl?: string,
+    autoBackgroundFallback = false,
   ) {
     if (!draft) return;
     setBusy(true);
     try {
       setMessage(
         settings.background === "keep"
-          ? "正在匹配 MARD 291 色…"
-          : "正在本机去背景…",
+          ? "正在匹配 MARD 色卡…"
+          : "正在识别并清理纯色背景…",
       );
-      const processed
-        = processedDataUrl
-          || (await removeBackground(
+      let effectiveSettings = settings;
+      let processed = processedDataUrl || sourceDataUrl;
+      let removed = settings.background !== "keep";
+      if (!processedDataUrl && settings.background !== "keep") {
+        if (autoBackgroundFallback) {
+          const result = await tryRemoveBackground(
             sourceDataUrl,
             settings.background,
             setMessage,
-          ));
+          );
+          processed = result.dataUrl;
+          removed = result.removed;
+          if (!removed)
+            effectiveSettings = { ...settings, background: "keep" };
+        }
+        else {
+          processed = await removeBackground(
+            sourceDataUrl,
+            settings.background,
+            setMessage,
+          );
+        }
+      }
       setMessage("正在整理颜色和图案轮廓…");
       const pattern = await imageToPattern(
         processed,
         draft.file.name,
-        settings,
+        effectiveSettings,
         generatedSource ? DEFAULT_TRANSFORM : draft.transform,
-        settings.background === "keep" ? undefined : sourceDataUrl,
+        removed ? sourceDataUrl : undefined,
       );
       const now = new Date().toISOString();
-      const removed = settings.background !== "keep";
       const project = {
         backgroundRemoved: removed,
         createdAt: now,
@@ -439,7 +480,7 @@ export function Workspace({
         processedSource: removed
           ? await fetch(processed).then(response => response.blob())
           : undefined,
-        settings,
+        settings: effectiveSettings,
         source: draft.file,
         sourceName: draft.file.name,
         sourceType: draft.file.type,
@@ -522,9 +563,11 @@ export function Workspace({
       );
     await finishGeneration(
       adjustedSource,
-      { ...draft.settings, background: "keep" },
+      draft.settings,
       "original",
       adjustedSourceBlob,
+      undefined,
+      true,
     );
   }
 
@@ -533,13 +576,37 @@ export function Workspace({
     const generatedSource = await fetch(candidate.originalImage).then(
       response => response.blob(),
     );
-    const settings = { ...draft.settings, background: "keep" as const };
+    const isFaithful = candidate.style === "faithful-pixel";
+    const targetSize = candidate.targetSize ?? draft.settings.longestEdge;
+    const logicalMax = candidate.logicalSize
+      ? Math.max(candidate.logicalSize.width, candidate.logicalSize.height)
+      : null;
+    const alignedEdge
+      = logicalMax !== null
+        && logicalMax >= 20
+        && logicalMax <= 104
+        && (logicalMax <= Math.max(targetSize * 1.75, 92))
+        ? logicalMax
+        : targetSize;
+    const settings: GenerationSettings = {
+      ...draft.settings,
+      longestEdge: alignedEdge,
+      maxColors: Math.max(draft.settings.maxColors, 16),
+      paletteSize: 221,
+      processingMode: isFaithful ? "average" : "dominant",
+      colorMerge: isFaithful ? 3 : 4,
+      flatShading: false,
+      outlineMode: "none",
+      background: candidate.removeBackground !== false ? "plain" : "keep",
+    };
     setDraft({ ...draft, settings });
     await finishGeneration(
       candidate.originalImage,
       settings,
       "ai-pixel",
       generatedSource,
+      undefined,
+      true,
     );
   }
 
@@ -672,7 +739,7 @@ export function Workspace({
                   geminiKey={geminiKey}
                   openaiKey={openaiKey}
                   message={message}
-                  onAiProviderChange={setAiProvider}
+                  onAiProviderChange={rememberAiProvider}
                   onClose={closePrepare}
                   onFile={file => void chooseFile(file)}
                   onChooseCandidate={candidate => void chooseAiCandidate(candidate)}

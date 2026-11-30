@@ -1,7 +1,10 @@
 import { Buffer } from "node:buffer";
-import { PIXEL_ART_PROMPT } from "../../../../lib/ai-prompt";
+import {
+  buildPixelArtPrompt,
+  parseAiPromptForm,
+} from "../../../../lib/ai-prompt";
 
-export { PIXEL_ART_PROMPT } from "../../../../lib/ai-prompt";
+export { buildPixelArtPrompt, PIXEL_ART_PROMPT } from "../../../../lib/ai-prompt";
 
 const GEMINI_MODEL = "gemini-3.1-flash-image";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -56,6 +59,7 @@ export async function POST(request: Request) {
     return errorResponse("图片格式不支持或文件过大。", 400);
   }
 
+  const prompt = buildPixelArtPrompt(parseAiPromptForm(form));
   let response: Response;
   try {
     response = await fetch(GEMINI_URL, {
@@ -69,7 +73,7 @@ export async function POST(request: Request) {
           {
             role: "user",
             parts: [
-              { text: PIXEL_ART_PROMPT },
+              { text: prompt },
               {
                 inlineData: {
                   mimeType: image.type,

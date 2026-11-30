@@ -103,7 +103,7 @@ export function AiSettingsDialog({
           </Button>
         </header>
         <p className="m-0 rounded-[11px] border border-border/80 bg-background px-3.5 py-2.5 text-[0.72rem] leading-[1.55] text-muted-foreground">
-          AI 只做像素化并尽量保留原图颜色，图片仅用于本次生成。
+          支持拼豆像素画重绘与忠实像素化，图片仅用于本次生成。
         </p>
         <div
           className="grid grid-cols-3 gap-2 max-[640px]:grid-cols-1 max-[640px]:gap-1.5"
@@ -119,7 +119,7 @@ export function AiSettingsDialog({
             <ProviderIcon provider="cloudflare" />
             <span>
               <strong>Cloudflare AI</strong>
-              <small>无需密钥</small>
+              <small>免费基础像素化</small>
             </span>
             {provider === "cloudflare" && <Check />}
           </button>
@@ -132,7 +132,7 @@ export function AiSettingsDialog({
             <ProviderIcon provider="gemini" />
             <span>
               <strong>Gemini</strong>
-              <small>使用 Gemini Key</small>
+              <small>推荐 · 像素画重绘</small>
             </span>
             {provider === "gemini" && <Check />}
           </button>
@@ -145,7 +145,7 @@ export function AiSettingsDialog({
             <ProviderIcon provider="openai" />
             <span>
               <strong>GPT Image 2</strong>
-              <small>使用 OpenAI Key</small>
+              <small>高质量重绘</small>
             </span>
             {provider === "openai" && <Check />}
           </button>

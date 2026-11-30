@@ -4,17 +4,59 @@ const MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const FREE_QUOTA_CODE = "AI_FREE_QUOTA_EXHAUSTED";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const PROMPT = `Edit input image 0. Apply ONLY a neutral pixelation treatment to the existing image. This is a strict image-to-image conversion, not a redesign, recolor, or enhancement.
 
-CONTENT LOCK: keep the exact canvas aspect ratio, composition, crop, positions, scale, spacing, subject identity, pose, silhouette, logos, and existing words. Keep every existing element. Render existing words as readable blocky pixel lettering without changing the words.
+function buildWorkerPrompt(form: FormData) {
+  const style = form.get("style") === "faithful-pixel"
+    ? "faithful-pixel"
+    : "pixel-illustration";
+  const rawSize = Number(form.get("targetSize"));
+  const targetSize = Number.isFinite(rawSize) && rawSize > 0
+    ? Math.max(16, Math.min(192, Math.round(rawSize)))
+    : 52;
+  const rawColors = Number(form.get("maxColors"));
+  const maxColors = Number.isFinite(rawColors) && rawColors > 0
+    ? Math.max(4, Math.min(64, Math.round(rawColors)))
+    : 16;
+  const rawRemoveBg = form.get("removeBackground");
+  const removeBackground = typeof rawRemoveBg === "string" && rawRemoveBg.trim()
+    ? rawRemoveBg !== "false" && rawRemoveBg !== "0"
+    : style !== "faithful-pixel";
+  const preserveDetails = typeof form.get("preserveDetails") === "string"
+    ? String(form.get("preserveDetails")).replace(/\s+/g, " ").trim().slice(0, 180)
+    : "";
+  const preserveClause = preserveDetails
+    ? ` Explicitly keep these key details clearly recognizable: ${preserveDetails}.`
+    : "";
 
-BACKGROUND LOCK: keep the original background content, shape, and color. A solid background must remain the same single solid color. Never remove, replace, decorate, extend, or add detail to the background. Do not isolate the subject or create transparency.
+  if (style === "faithful-pixel") {
+    const backgroundRule = removeBackground
+      ? "BACKGROUND: replace only the outer background and any soft cast shadow with one perfectly flat solid pure white (#FFFFFF) background."
+      : "BACKGROUND LOCK: keep the original background content, shape, and color. A solid background must remain the same single solid color. Never remove, replace, decorate, extend, or add detail to the background.";
+    return `Edit input image 0 into clean square-pixel art for a fuse-bead pattern, targeting about ${targetSize} logical square pixels on the longest edge.
 
-COLOR LOCK: preserve the original colors as closely as possible in every corresponding region, including hue, saturation, brightness, contrast, highlights, shadows, and gradients. Every output color must come from the corresponding source region. Do not color-grade, enhance, recolor, simplify, merge, reduce, substitute, or invent colors. Do not apply a retro palette. Color reduction is handled later by the app.
+CONTENT LOCK: keep the exact canvas aspect ratio, composition, crop, positions, scale, spacing, subject identity, pose, silhouette, logos, and existing words.${preserveClause}
 
-PIXEL STYLE: change only the spatial rendering into clearly visible chunky square pixel clusters, stair-step diagonals, hard edges, no anti-aliasing, and no smooth curves. Approximate gradients and texture with larger square samples of their original source colors rather than changing the palette.
+${backgroundRule}
 
-OUTPUT LOCK: output a clean raster pixel-art image only. No visible grid lines, tile borders, checkerboard, beads, pegboard, frame, new text, new colors, new objects, or new scenery.`;
+COLOR LOCK: preserve the original colors as closely as possible in every corresponding region. Approximate gradients with larger solid square samples rather than smooth blurs.
+
+PIXEL PURITY: hard stair-stepped square pixel clusters, 90-degree corners, no anti-aliasing, no blur, no visible grid lines, no bead circles, no pegboard, no labels, no color codes, no watermark.`;
+  }
+
+  const backgroundRule = removeBackground
+    ? "BACKGROUND: replace the outer background and completely remove any soft floor or drop shadow with one perfectly flat solid pure white (#FFFFFF) background."
+    : "BACKGROUND: preserve the original background layout while flattening it into clean solid pixel-art regions.";
+
+  return `Edit input image 0. Redraw the supplied image as deliberate square-pixel sprite art designed for a fuse-bead pattern, targeting about ${targetSize} logical square pixels on the longest edge.
+
+SUBJECT & IDENTITY LOCK: preserve the exact canvas aspect ratio, composition, crop, subject count, pose, silhouette, proportions, logos, markings, facial features, and expression. Keep small details crisp including eyes, irises, highlights, and tiny mouths.${preserveClause}
+
+OUTLINE & SHADING: wrap the subject and major part boundaries in clean 1-logical-pixel dark colored outlines matched to each part's hue. Flatten smooth 3D lighting and soft gradients into 2 to 3 crisp flat cel-shaded color bands per region using at most about ${maxColors} solid colors.
+
+${backgroundRule}
+
+PIXEL PURITY: every logical pixel must be one uniform solid color on a clean square grid with hard stair-stepped edges. No anti-aliasing, no blur, no soft gradients, no visible grid lines, no bead circles, no pegboard, no labels, no color codes, no watermark.`;
+}
 
 function corsHeaders(origin: string) {
   return {
@@ -144,7 +186,7 @@ async function pixelize(request: Request, env: Env, origin: string) {
     return jsonError("安全验证已失效，请重新验证。", 403, origin);
 
   const modelInput = new FormData();
-  modelInput.set("prompt", PROMPT);
+  modelInput.set("prompt", buildWorkerPrompt(form));
   modelInput.set("input_image_0", image);
   modelInput.set("guidance", "1");
   modelInput.set("width", String(width));

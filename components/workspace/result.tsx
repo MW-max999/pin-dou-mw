@@ -259,6 +259,8 @@ export function Result({
       (draftSettings.dithering ?? "none") !== (DEFAULT_SETTINGS.dithering ?? "none"),
       (draftSettings.contrast ?? 0) !== (DEFAULT_SETTINGS.contrast ?? 0),
       (draftSettings.saturation ?? 0) !== (DEFAULT_SETTINGS.saturation ?? 0),
+      Boolean(draftSettings.flatShading) !== Boolean(DEFAULT_SETTINGS.flatShading),
+      (draftSettings.outlineMode ?? "none") !== (DEFAULT_SETTINGS.outlineMode ?? "none"),
       draftSettings.background !== DEFAULT_SETTINGS.background,
       draftSettings.mirror !== DEFAULT_SETTINGS.mirror,
       !hasManualEdits && draftSettings.longestEdge !== DEFAULT_SETTINGS.longestEdge,

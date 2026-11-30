@@ -33,7 +33,11 @@ import type {
   AiStyleCandidate,
   AiStyleFailure,
 } from "@/lib/ai";
-import type { GenerationSettings, SourceTransform } from "@/lib/types";
+import type {
+  AiStyle,
+  GenerationSettings,
+  SourceTransform,
+} from "@/lib/types";
 import { AiSettingsDialog } from "@/components/ai-settings-dialog";
 import {
   AlertDialog,
@@ -46,6 +50,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -62,6 +67,8 @@ export type Draft = {
   transform: SourceTransform;
   settings: GenerationSettings;
 };
+
+const AI_TARGET_SIZES = [36, 52, 64, 80] as const;
 
 const ASPECT_OPTIONS: ReadonlyArray<{
   label: string;
@@ -402,8 +409,10 @@ function VariantCard({
         >
           {failure?.message
             || (candidate
-              ? "点击缩略图可放大确认像素细节，满意后直接进入图纸工作台。"
-              : "正在转换为像素风格并尽量保留原图色彩…")}
+              ? candidate.logicalSize
+                ? `已对齐 ${candidate.logicalSize.width}×${candidate.logicalSize.height} 像素格，点击缩略图可放大确认细节，满意后直接进入图纸工作台。`
+                : "点击缩略图可放大确认像素细节，满意后直接进入图纸工作台。"
+              : "正在重绘像素画并整理轮廓与色块…")}
         </small>
       </div>
       {candidate
@@ -427,7 +436,7 @@ function VariantCard({
                   className="max-[760px]:col-span-full! max-[760px]:w-full!"
                   onClick={onQuotaFallback}
                 >
-                  改用 GPT Image
+                  改用 Gemini / GPT Image
                 </Button>
               )
             : (
@@ -505,7 +514,11 @@ export function Prepare({
     [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null),
     [replacementFile, setReplacementFile] = useState<File | null>(null),
     [turnstileToken, setTurnstileToken] = useState(""),
-    [turnstileRefresh, setTurnstileRefresh] = useState(0);
+    [turnstileRefresh, setTurnstileRefresh] = useState(0),
+    [aiStyle, setAiStyle] = useState<AiStyle>("pixel-illustration"),
+    [aiTargetSize, setAiTargetSize] = useState<number>(52),
+    [aiRemoveBg, setAiRemoveBg] = useState(true),
+    [aiPreserveDetails, setAiPreserveDetails] = useState("");
   const uploadInput = useRef<HTMLInputElement>(null),
     turnstileTime = useRef(0);
   const zoom = Math.max(0.25, Math.min(1.75, transform.zoom || 1));
@@ -535,7 +548,15 @@ export function Prepare({
         : ""
       : (aiProvider === "gemini" ? geminiKey : openaiKey).trim();
     if (!credential) return setAiSettingsOpen(true);
-    action({ provider: aiProvider, credential });
+    action({
+      provider: aiProvider,
+      credential,
+      style: aiStyle,
+      targetSize: aiTargetSize,
+      maxColors: Math.max(settings.maxColors, 16),
+      removeBackground: aiRemoveBg,
+      preserveDetails: aiPreserveDetails.trim() || undefined,
+    });
     if (aiProvider === "cloudflare") {
       setTurnstileToken("");
       setTurnstileRefresh(value => value + 1);
@@ -734,7 +755,7 @@ export function Prepare({
           </div>
 
           {/* Right: Structured Inspector Rail */}
-          <aside className="flex flex-col justify-between gap-5 border-t border-border bg-card p-4 sm:p-5 lg:border-t-0 lg:border-l">
+          <aside className="flex min-h-0 flex-col justify-between gap-4 overflow-y-auto border-t border-border bg-card p-4 sm:p-5 lg:border-t-0 lg:border-l">
             <div className="grid gap-5">
               {/* Group 1: Crop Ratio */}
               <div className="grid gap-2">
@@ -845,10 +866,104 @@ export function Prepare({
                           AI 处理
                         </strong>
                         <small className="text-[0.7rem] leading-[1.45] text-muted-foreground">
-                          先理清主体轮廓与色彩，再转成图纸
+                          重绘为 1px 描边平涂像素画，再精准对齐豆板
                         </small>
                       </span>
                     </button>
+                    {aiMode && (
+                      <div className="grid gap-2.5 border-t border-border/75 px-3 py-2.5">
+                        <div
+                          className="grid grid-cols-2 gap-1 rounded-lg bg-muted/80 p-0.5"
+                          role="group"
+                          aria-label="AI 重绘风格"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={aiStyle === "pixel-illustration"}
+                            onClick={() => {
+                              setAiStyle("pixel-illustration");
+                              setAiRemoveBg(true);
+                            }}
+                            className={cn(
+                              "h-7 min-h-7! min-w-0! cursor-pointer rounded-md text-[0.68rem] font-bold transition-colors",
+                              aiStyle === "pixel-illustration"
+                                ? "bg-card text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            拼豆重绘
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={aiStyle === "faithful-pixel"}
+                            onClick={() => {
+                              setAiStyle("faithful-pixel");
+                              setAiRemoveBg(false);
+                            }}
+                            className={cn(
+                              "h-7 min-h-7! min-w-0! cursor-pointer rounded-md text-[0.68rem] font-bold transition-colors",
+                              aiStyle === "faithful-pixel"
+                                ? "bg-card text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            忠实像素
+                          </button>
+                        </div>
+
+                        <div className="grid gap-1">
+                          <div className="flex items-center justify-between text-[0.66rem]">
+                            <span className="font-bold text-foreground">参考格数</span>
+                            <span className="landing-mono text-muted-foreground">
+                              {`${aiTargetSize} 格`}
+                            </span>
+                          </div>
+                          <div
+                            className="grid grid-cols-4 gap-1"
+                            role="group"
+                            aria-label="AI 参考格数"
+                          >
+                            {AI_TARGET_SIZES.map(size => (
+                              <button
+                                key={size}
+                                type="button"
+                                aria-pressed={aiTargetSize === size}
+                                onClick={() => setAiTargetSize(size)}
+                                className={cn(
+                                  "landing-mono h-7 min-h-7! min-w-0! cursor-pointer rounded-md border text-[0.68rem] font-bold transition-colors",
+                                  aiTargetSize === size
+                                    ? "border-primary bg-card text-accent-foreground"
+                                    : "border-border bg-background/80 text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                {size}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[0.68rem] font-semibold text-foreground">
+                            纯白去底去投影
+                          </span>
+                          <Switch
+                            aria-label="AI 纯白去底去投影"
+                            checked={aiRemoveBg}
+                            onCheckedChange={setAiRemoveBg}
+                          />
+                        </div>
+
+                        <input
+                          type="text"
+                          value={aiPreserveDetails}
+                          maxLength={120}
+                          aria-label="重点保留细节"
+                          placeholder="重点保留（可选，如：蓝眼睛、小嘴巴）"
+                          onChange={event => setAiPreserveDetails(event.target.value)}
+                          className="h-7 w-full rounded-md border border-border bg-card px-2 text-[0.68rem] text-foreground placeholder:text-muted-foreground/80 outline-none focus-visible:border-primary"
+                        />
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2 border-t border-border/75 px-3 py-1.5">
                       <span className="landing-mono truncate text-[0.66rem] text-muted-foreground">
                         服务：
@@ -953,7 +1068,7 @@ export function Prepare({
               onOpenSettings={() => setAiSettingsOpen(true)}
               onPreview={setPreviewSrc}
               onQuotaFallback={() => {
-                onAiProviderChange("openai");
+                onAiProviderChange("gemini");
                 setAiSettingsOpen(true);
               }}
               onRetry={() => runAi(onRetry)}
