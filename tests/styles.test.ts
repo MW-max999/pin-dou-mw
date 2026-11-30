@@ -53,6 +53,24 @@ const home = readFileSync(
   new URL("../components/workspace/home.tsx", import.meta.url),
   "utf8",
 );
+const specimenStage = readFileSync(
+  new URL("../components/workspace/landing/specimen-stage.tsx", import.meta.url),
+  "utf8",
+);
+const miniPegboard = readFileSync(
+  new URL("../components/workspace/landing/mini-pegboard.tsx", import.meta.url),
+  "utf8",
+);
+const mardRibbon = readFileSync(
+  new URL("../components/workspace/landing/mard-ribbon.tsx", import.meta.url),
+  "utf8",
+);
+const landingSource = [
+  home,
+  specimenStage,
+  miniPegboard,
+  mardRibbon,
+].join("\n");
 const skillPage = readFileSync(
   new URL("../app/skill/page.tsx", import.meta.url),
   "utf8",
@@ -103,15 +121,22 @@ describe("统一图纸工作台", () => {
     expect(existsSync(new URL("../app/new/page.tsx", import.meta.url))).toBe(false);
   });
 
-  it("作品列表支持多选后统一确认删除", () => {
-    expect(home.indexOf("导入 JSON")).toBeLessThan(home.lastIndexOf("批量删除"));
+  it("首页聚焦直觉化拼豆制图体验且底部不再展示作品列表", () => {
+    expect(home).not.toContain("我的作品");
+    expect(home).toContain("<SpecimenStage />");
+    expect(home).toContain("<MiniPegboard");
+    expect(home).toContain("<MardRibbon />");
+    expect(home).toContain("导入 JSON");
     expect(home).toContain("导入文件夹");
     expect(home).toContain("webkitdirectory");
-    expect(home).toContain("droppedJsonFiles(event.dataTransfer)");
-    expect(home).toContain("批量删除");
-    expect(home).toContain("aria-pressed={selectionMode");
-    expect(home).toContain("await deleteProjects([...selectedIds])");
-    expect(home).toContain("删除选中的 ${selectedIds.size} 个作品");
+    expect(home).toContain("droppedJsonFiles(data)");
+    expect(home).toContain("window.addEventListener(\"paste\", handlePaste)");
+    expect(specimenStage).toContain("role=\"slider\"");
+    expect(specimenStage).toContain("MARD 拼豆图");
+    expect(miniPegboard).toContain("11 × 11 豆板");
+    expect(miniPegboard).toContain("实时配豆统计");
+    expect(mardRibbon).toContain("MARD 291 SPECIMEN WALL");
+    expect(landingSource).toContain("landing-bead-piece");
   });
 
   it("备份和恢复操作集中在备份设置弹窗", () => {
@@ -121,10 +146,7 @@ describe("统一图纸工作台", () => {
     expect(home.indexOf("备份全部")).toBeGreaterThan(settings);
   });
 
-  it("每个作品可用共享弹窗直接预览图纸", () => {
-    expect(home).toContain("<PatternPreviewDialog");
-    expect(home).toContain("<Eye />");
-    expect(home).toContain("预览");
+  it("图纸工作台支持共享弹窗直接预览图纸", () => {
     expect(result).toContain("<PatternPreviewDialog");
   });
 
@@ -140,16 +162,13 @@ describe("统一图纸工作台", () => {
     expect(prepare).toContain("本地处理");
     expect(prepare).toContain("AI 处理");
     expect(prepare).toContain("1:1 裁切");
-    expect(prepare).toContain("<CropIcon />");
-    expect(prepare).not.toContain("3:4");
-    expect(prepare).not.toContain("4:3");
+    expect(prepare).toContain("3:4 裁切");
+    expect(prepare).toContain("4:3 裁切");
     expect(prepare).toContain("aspect={aspect}");
     expect(prepare).not.toContain("颜色上限");
     expect(prepare).not.toContain("图案最长边");
-    expect(prepare).toContain("w-[min(740px,calc(100%-32px))]");
     expect(normalizedCss).not.toContain(".prepare-submit-bar");
-    expect(prepare).toContain("mb-3 flex min-h-11");
-    expect(prepare).toContain(">裁切图片</h2>");
+    expect(prepare).toContain("裁切图片");
   });
 
   it("格数和颜色使用常用值按钮，也可直接填写", () => {
@@ -476,11 +495,10 @@ describe("统一图纸工作台", () => {
   });
 
   it("手机端图片工具和生成操作保持紧凑排列", () => {
-    expect(prepare).toContain("max-[640px]:grid-cols-2");
-    expect(prepare).toContain("max-[641px]:grid-cols-2");
-    expect(prepare).toContain("grid grid-cols-2 gap-2 border-t");
-    expect(prepare).toContain("max-[640px]:text-xs");
-    expect(prepare).toContain("flex-none border-l border-border");
+    expect(prepare).toContain("lg:grid-cols-[minmax(0,1fr)_286px]");
+    expect(prepare).toContain("max-[1023px]:grid-cols-2");
+    expect(prepare).toContain("max-[640px]:gap-1.5");
+    expect(prepare).toContain("grid grid-cols-4 gap-1.5");
   });
 
   it("首页和裁切区支持拖入图片，替换前需要确认", () => {

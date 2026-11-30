@@ -1,30 +1,26 @@
+"use client";
+
 import {
-  Check,
+  ArrowRight,
   ChevronDown,
-  Copy,
   CreditCard,
-  Eye,
   FileArchive,
   FileJson,
   FolderInput,
-  FolderOpen,
   Grid2X2,
-  ListChecks,
+  ImagePlus,
   LoaderCircle,
-  Pencil,
-  Save,
   Settings,
-  Trash2,
+  Sparkles,
   Upload,
+  X,
 } from "lucide-react";
-import { useRef, useState } from "react";
-import { UploadCard } from "@/components/new-project-dialog";
-import { PatternCanvas } from "@/components/pattern-canvas";
-import { PatternPreviewDialog } from "@/components/pattern-preview-dialog";
+import Image from "next/image";
+import Link from "next/link";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TextPatternDialog } from "@/components/text-pattern-form";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -39,12 +35,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { patternStats } from "@/lib/beads";
+import { MardRibbon } from "@/components/workspace/landing/mard-ribbon";
+import { MiniPegboard } from "@/components/workspace/landing/mini-pegboard";
+import { SpecimenStage } from "@/components/workspace/landing/specimen-stage";
 import {
   authorizeAndSync,
   chooseBackupDirectory,
@@ -54,14 +47,6 @@ import {
   syncBackup,
 } from "@/lib/local-backup";
 import {
-  copyPatternPng,
-  downloadPatternPng,
-  renderPattern,
-} from "@/lib/pattern";
-import {
-  deleteProject,
-  deleteProjects,
-  duplicateProject,
   importBackups,
   readBackupProjects,
   saveProject,
@@ -69,11 +54,83 @@ import {
 import { CARD_PRESETS, type CardPreset, type Pattern, type Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+type CreationTab = "image" | "card" | "text" | "emoji";
+
+const CREATION_TABS: ReadonlyArray<{ id: CreationTab; label: string }> = [
+  { id: "image", label: "图片转图" },
+  { id: "card", label: "标准卡面" },
+  { id: "text", label: "像素文字" },
+  { id: "emoji", label: "彩色 Emoji" },
+];
+
+const HERO_COPY: Record<
+  CreationTab,
+  {
+    line1: string;
+    line2Prefix: string;
+    line2Accent: string;
+    description: string;
+  }
+> = {
+  image: {
+    line1: "任何图片，即刻落成",
+    line2Prefix: "能照着拼的",
+    line2Accent: "拼豆图纸",
+    description:
+      "自动匹配 MARD 291 真实色号并统计每色颗数，支持逐格精修、一键换色与高清施工图导出。",
+  },
+  card: {
+    line1: "标准银行卡与身份证尺寸",
+    line2Prefix: "开板即画的",
+    line2Accent: "卡面豆板",
+    description:
+      "内置 17 × 11 格（约 85.6 × 54 mm）标准比例，创建空白豆板或打开示例图纸直接修改。",
+  },
+  text: {
+    line1: "把喜欢的字与名字",
+    line2Prefix: "精准排成",
+    line2Accent: "像素图纸",
+    description:
+      "输入 1–5 个字符，自由切换横竖排版、字号格数与 MARD 291 任意色号，实时预览后开拼。",
+  },
+  emoji: {
+    line1: "选一个喜欢的 Emoji",
+    line2Prefix: "自动配好",
+    line2Accent: "彩色豆色",
+    description:
+      "保留设备上的原生 Emoji 轮廓细节，自动收敛为清晰耐看、不超过 12 色的 MARD 配色配方。",
+  },
+};
+
+const PROCESSING_MODES = [
+  {
+    id: "edge",
+    label: "轮廓增强",
+    src: "/help/processing-mode-edge.png",
+    note: "保留清晰描边与撞色边界，适合插画、卡通头像和表情包。",
+  },
+  {
+    id: "dominant",
+    label: "纯色块",
+    src: "/help/processing-mode-dominant.png",
+    note: "取每格主色并抑制杂点，适合扁平图形与极简徽章。",
+  },
+  {
+    id: "average",
+    label: "自然平均",
+    src: "/help/processing-mode-average.png",
+    note: "按区域色彩平均过渡，适合真实照片与柔和光影。",
+  },
+] as const;
+
+const STUDIO_BEADS = ["#ed3b8f", "#ffda45", "#3ebce2", "#65e2a6"] as const;
+
 async function entryFiles(entry: FileSystemEntry): Promise<File[]> {
   if (entry.isFile)
     return new Promise((resolve, reject) =>
       (entry as FileSystemFileEntry).file(file => resolve([file]), reject));
-  const reader = (entry as FileSystemDirectoryEntry).createReader(), files: File[] = [];
+  const reader = (entry as FileSystemDirectoryEntry).createReader(),
+    files: File[] = [];
   while (true) {
     const entries = await new Promise<FileSystemEntry[]>((resolve, reject) =>
       reader.readEntries(resolve, reject));
@@ -90,6 +147,111 @@ async function droppedJsonFiles(data: DataTransfer) {
     ? (await Promise.all(entries.map(entryFiles))).flat()
     : [...data.files];
   return files.filter(file => file.name.toLowerCase().endsWith(".json"));
+}
+
+function RevealBlock({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (
+      typeof IntersectionObserver === "undefined"
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      queueMicrotask(() => setVisible(true));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "0px 0px -16px 0px", threshold: 0.02 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      data-visible={visible ? "true" : "false"}
+      className={cn("landing-reveal", className)}
+    >
+      {children}
+    </div>
+  );
+}
+
+function CardPresetSilhouette() {
+  return (
+    <svg
+      viewBox="0 0 68 44"
+      className="h-11 w-[68px] shrink-0 rounded-lg border border-border bg-card p-1.5 shadow-2xs"
+      aria-hidden="true"
+    >
+      <rect
+        x="2"
+        y="2"
+        width="64"
+        height="40"
+        rx="4"
+        fill="#fffaf7"
+        stroke="#182235"
+        strokeWidth="2.5"
+      />
+      <rect
+        x="20"
+        y="12"
+        width="8"
+        height="8"
+        rx="1.5"
+        fill="#ed3b8f"
+      />
+      <rect
+        x="40"
+        y="12"
+        width="8"
+        height="8"
+        rx="1.5"
+        fill="#ed3b8f"
+      />
+      <rect
+        x="16"
+        y="16"
+        width="36"
+        height="8"
+        rx="1.5"
+        fill="#ed3b8f"
+      />
+      <rect
+        x="22"
+        y="24"
+        width="24"
+        height="6"
+        rx="1.5"
+        fill="#ed3b8f"
+      />
+      <rect
+        x="30"
+        y="30"
+        width="8"
+        height="5"
+        rx="1.5"
+        fill="#ed3b8f"
+      />
+    </svg>
+  );
 }
 
 export function Home({
@@ -115,27 +277,52 @@ export function Home({
   onOpen: (project: Project) => void;
   onRefresh: () => void;
 }) {
-  const backup = useRef<HTMLInputElement>(null),
+  const imageInput = useRef<HTMLInputElement>(null),
+    backup = useRef<HTMLInputElement>(null),
     projectFolder = useRef<HTMLInputElement>(null),
     settingsButton = useRef<HTMLButtonElement>(null),
-    [creationTab, setCreationTab] = useState<"image" | "card" | "text" | "emoji">("image"),
+    [creationTab, setCreationTab] = useState<CreationTab>("image"),
+    [processingMode, setProcessingMode] = useState<(typeof PROCESSING_MODES)[number]["id"]>("edge"),
+    [draggingImage, setDraggingImage] = useState(false),
     [cardSampleBusy, setCardSampleBusy] = useState(false),
     [message, setMessage] = useState(""),
-    [importDragging, setImportDragging] = useState(false),
     [settingsOpen, setSettingsOpen] = useState(false),
     [directoryBusy, setDirectoryBusy] = useState(false),
-    [backingUp, setBackingUp] = useState(false),
-    [selectionMode, setSelectionMode] = useState(false),
-    [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set()),
-    [batchDeleteOpen, setBatchDeleteOpen] = useState(false),
-    [batchDeleting, setBatchDeleting] = useState(false),
-    [preview, setPreview] = useState<{ project: Project; src: string } | null>(null),
-    [pending, setPending] = useState<{
-      action: "rename" | "delete";
-      project: Project;
-    } | null>(null),
-    [name, setName] = useState(""),
-    [saving, setSaving] = useState(false);
+    [backingUp, setBackingUp] = useState(false);
+
+  const onFileRef = useRef(onFile);
+  useEffect(() => {
+    onFileRef.current = onFile;
+  }, [onFile]);
+
+  // Allow pasting an image from clipboard directly on the landing page (Cmd/Ctrl+V)
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      if (settingsOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target
+        && (target.tagName === "INPUT"
+          || target.tagName === "TEXTAREA"
+          || target.isContentEditable)
+      ) return;
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            onFileRef.current(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [settingsOpen]);
+
   const backupStatusText
     = backupStatus.state === "not-configured"
       ? "尚未设置本地文件夹"
@@ -215,6 +402,7 @@ export function Home({
       setDirectoryBusy(false);
     }
   }
+
   async function openCardSample() {
     setCardSampleBusy(true);
     try {
@@ -257,7 +445,7 @@ export function Home({
     try {
       const result = await importBackups(files);
       setMessage(
-        `已导入 ${result.projects} 个作品${result.skipped ? `，跳过 ${result.skipped} 个无法识别的文件` : ""}。`,
+        `已导入 ${result.projects} 个作品${result.skipped ? `，跳过 ${result.skipped} 个无法识别的文件` : ""}，可在顶栏“我的图纸”中打开。`,
       );
       await onRefresh();
     }
@@ -270,572 +458,550 @@ export function Home({
       if (projectFolder.current) projectFolder.current.value = "";
     }
   }
-  async function copy(project: Project) {
-    try {
-      await saveProject(duplicateProject(project));
-      await onRefresh();
+
+  async function handleDropData(data: DataTransfer) {
+    const files = [...data.files];
+    if (files.some(file => file.name.toLowerCase().endsWith(".json"))) {
+      const jsonFiles = await droppedJsonFiles(data);
+      await loadProjects(jsonFiles);
+      return;
     }
-    catch (error) {
-      setMessage(error instanceof Error ? error.message : "复制失败。");
-    }
-  }
-  async function copyPreview(project: Project) {
-    try {
-      await copyPatternPng(project.pattern);
-      return true;
-    }
-    catch (error) {
-      setMessage(error instanceof Error ? error.message : "复制失败，请改用下载。");
-      return false;
-    }
-  }
-  async function confirmProjectAction() {
-    if (!pending) return;
-    const nextName = name.trim();
-    if (pending.action === "rename" && !nextName) return;
-    setSaving(true);
-    try {
-      if (pending.action === "delete") await deleteProject(pending.project.id);
-      else if (nextName !== pending.project.name)
-        await saveProject({
-          ...pending.project,
-          name: nextName,
-          pattern: { ...pending.project.pattern, name: nextName },
-          updatedAt: new Date().toISOString(),
-        });
-      setPending(null);
-      await onRefresh();
-    }
-    catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : pending.action === "delete"
-            ? "删除失败。"
-            : "重命名失败。",
-      );
-    }
-    finally {
-      setSaving(false);
-    }
+    const firstImage = files[0];
+    if (firstImage) onFile(firstImage);
   }
 
-  function toggleSelected(id: string) {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const copy = HERO_COPY[creationTab];
+  const activeTabIndex = CREATION_TABS.findIndex(tab => tab.id === creationTab);
+  const activeProcessing = PROCESSING_MODES.find(item => item.id === processingMode) ?? PROCESSING_MODES[0];
 
-  function stopSelecting() {
-    setSelectionMode(false);
-    setSelectedIds(new Set());
-  }
-
-  async function confirmBatchDelete() {
-    if (!selectedIds.size) return;
-    const count = selectedIds.size;
-    setBatchDeleting(true);
-    try {
-      await deleteProjects([...selectedIds]);
-      setBatchDeleteOpen(false);
-      stopSelecting();
-      await onRefresh();
-      setMessage(`已删除 ${count} 个作品。`);
-    }
-    catch (error) {
-      setMessage(error instanceof Error ? error.message : "批量删除失败。");
-    }
-    finally {
-      setBatchDeleting(false);
-    }
-  }
-  const creationTabs = [
-    { id: "image", label: "图片转图纸", disabled: false },
-    { id: "card", label: "卡片风格", disabled: false },
-    { id: "text", label: "文字转图纸", disabled: false },
-    { id: "emoji", label: "Emoji 转图纸", disabled: false },
-  ] as const;
   return (
-    <main className="workspace home-page max-[641px]:w-[calc(100%-20px)]! max-[641px]:pt-2.5!">
-      <div
-        className="mb-4 flex w-fit rounded-[14px] border border-border bg-muted p-1"
-        role="tablist"
-        aria-label="新建图纸方式"
-      >
-        {creationTabs.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            disabled={tab.disabled}
-            aria-selected={creationTab === tab.id}
-            aria-disabled={tab.disabled}
-            title={tab.disabled ? "即将上线" : undefined}
-            onClick={() => {
-              if (!tab.disabled) setCreationTab(tab.id);
-            }}
-            className={cn(
-              "min-h-9 cursor-pointer rounded-[10px] px-4 text-[0.8rem] font-bold transition-colors",
-              tab.disabled
-                ? "cursor-not-allowed text-muted-foreground/50"
-                : creationTab === tab.id
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <section className="grid min-h-[520px] grid-cols-[1.05fr_0.8fr] items-center gap-[clamp(28px,6vw,80px)] overflow-hidden rounded-[28px] border border-border [background:radial-gradient(circle_at_90%_5%,#e5f8fb_0,transparent_32%),radial-gradient(circle_at_5%_90%,#fde6f0_0,transparent_32%),var(--card)] p-[clamp(28px,5vw,70px)] shadow-[0_20px_60px_rgb(24_34_53/0.07)] max-[901px]:grid-cols-[1fr_340px] max-[641px]:min-h-0 max-[641px]:grid-cols-1 max-[641px]:gap-[22px] max-[641px]:rounded-[19px] max-[641px]:px-4 max-[641px]:pt-7 max-[641px]:pb-4">
-        <div>
-          <span className="eyebrow">
-            {creationTab === "image"
-              ? "MARD 291 色 · AI 生成图纸"
-              : creationTab === "card"
-                ? "MARD 291 色 · 标准卡面图纸"
-                : creationTab === "text"
-                  ? "MARD 291 色 · 像素文字"
-                  : "MARD 291 色 · 彩色 Emoji"}
-          </span>
-          <h1 className="mt-3 mb-[18px] max-w-[680px] text-[clamp(2.2rem,5.4vw,4.2rem)] leading-[1.02] tracking-[-0.055em] max-[640px]:text-[2.5rem]">
-            {creationTab === "image"
-              ? "一张照片，变成真正能照着拼的图纸"
-              : creationTab === "card"
-                ? "用标准卡面尺寸，直接开始拼"
-                : creationTab === "text"
-                  ? "把喜欢的字，直接变成拼豆图纸"
-                  : "把一个 Emoji，变成彩色拼豆图纸"}
-          </h1>
-          <p className="max-w-[600px] text-[1.05rem] leading-[1.8] text-muted-foreground max-[640px]:text-[0.9rem]">
-            {creationTab === "image"
-              ? "先把照片整理成清晰图纸，再减少零碎颜色并放到合适的豆板上。也可以直接使用原图。"
-              : creationTab === "card"
-                ? "选择银行卡或身份证尺寸，创建空白图纸后直接在网格里画。"
-                : creationTab === "text"
-                  ? "输入 1–5 个字符，选择横排或竖排、粗细和颜色，确认预览后开始拼。"
-                  : "输入一个 Emoji，保留它在当前设备上的样子，并自动匹配为最多 12 种豆色。"}
-          </p>
-          <div className="mt-7 flex flex-wrap gap-x-5 gap-y-3 text-[0.82rem] font-bold max-[640px]:mt-[18px] max-[640px]:grid">
-            <span className="flex items-center gap-[5px] [&_svg]:w-[17px] [&_svg]:text-success">
-              <Check />
-              {creationTab === "image"
-                ? "白色豆与空白格分开"
-                : creationTab === "card"
-                  ? "标准卡面尺寸"
-                  : creationTab === "text"
-                    ? "1–5 个字符"
-                    : "一个彩色 Emoji"}
-            </span>
-            <span className="flex items-center gap-[5px] [&_svg]:w-[17px] [&_svg]:text-success">
-              <Check />
-              作品只保存在设备
-            </span>
-            <span className="flex items-center gap-[5px] [&_svg]:w-[17px] [&_svg]:text-success">
-              <Check />
-              无需注册
-            </span>
-          </div>
-        </div>
-        {creationTab === "image"
-          ? (
-              <UploadCard
-                onFile={onFile}
-                onSample={onSample}
-              />
-            )
-          : creationTab === "card"
-            ? (
-                <div className="grid gap-3">
-                  {CARD_PRESETS.map(preset => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="group flex min-h-[160px] cursor-pointer items-center gap-5 rounded-[22px] border border-border bg-workbench p-5 text-left text-workbench-foreground shadow-[0_26px_45px_rgb(24_34_53/0.16)] transition-colors hover:border-primary"
-                      onClick={() => onCreateCard(preset)}
-                    >
-                      <span className="grid size-[62px] shrink-0 place-items-center rounded-[18px] bg-primary text-white">
-                        <CreditCard size={30} />
-                      </span>
-                      <span className="grid gap-1.5">
-                        <strong className="text-[1.15rem]">{preset.name}</strong>
-                        <small className="text-workbench-muted">
-                          {preset.description}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                  <Button
-                    className="w-full"
-                    variant="outline"
-                    disabled={cardSampleBusy}
-                    onClick={() => void openCardSample()}
-                  >
-                    <Grid2X2 />
-                    使用示例图纸
-                  </Button>
-                </div>
-              )
-            : (
-                <TextPatternDialog
-                  key={creationTab}
-                  mode={creationTab}
-                  onCreate={onCreatePattern}
-                />
-              )}
-      </section>
-      <section
-        className="relative pt-[70px] max-[640px]:pt-11"
-        onDragEnter={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          setImportDragging(true);
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node))
-            setImportDragging(false);
-        }}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setImportDragging(false);
-          void droppedJsonFiles(event.dataTransfer)
-            .then(loadProjects)
-            .catch(error => setMessage(
-              error instanceof Error ? error.message : "无法读取拖入的文件夹。",
-            ));
-        }}
-      >
-        {importDragging
-          ? (
-              <div className="pointer-events-none absolute inset-x-0 top-12 z-20 grid min-h-44 place-items-center rounded-[18px] border-2 border-dashed border-primary bg-background/95 text-center shadow-lg">
-                <div className="grid gap-1.5">
-                  <FolderInput className="mx-auto size-7 text-primary" />
-                  <strong>松开即可导入图纸</strong>
-                  <small className="text-muted-foreground">
-                    支持 .pindou.json 文件或文件夹
-                  </small>
-                </div>
-              </div>
-            )
-          : null}
-        <div className="mb-5 flex items-end justify-between gap-6 max-[640px]:flex-col max-[640px]:items-start">
-          <div>
-            <span className="eyebrow">只保存在当前设备</span>
-            <h2 className="mt-[5px] text-[1.9rem]">我的作品</h2>
-          </div>
-          <div className="flex gap-2 max-[640px]:self-end max-[640px]:gap-1">
-            <input
-              ref={backup}
-              type="file"
-              hidden
-              accept=".json,.pindou.json,application/json"
-              onChange={event => void loadProjects([...(event.target.files || [])])}
-            />
-            <input
-              ref={projectFolder}
-              type="file"
-              hidden
-              multiple
-              {...{ webkitdirectory: "" }}
-              onChange={event => void loadProjects(
-                [...(event.target.files || [])].filter(file =>
-                  file.name.toLowerCase().endsWith(".pindou.json")),
-              )}
-            />
-            {selectionMode
-              ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      onClick={stopSelecting}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => setSelectedIds(
-                        selectedIds.size === projects.length
-                          ? new Set()
-                          : new Set(projects.map(project => project.id)),
-                      )}
-                    >
-                      {selectedIds.size === projects.length ? "取消全选" : "全选"}
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      disabled={!selectedIds.size}
-                      onClick={() => setBatchDeleteOpen(true)}
-                    >
-                      <Trash2 />
-                      {selectedIds.size ? `删除 ${selectedIds.size} 个` : "删除"}
-                    </Button>
-                  </>
-                )
-              : (
-                  <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="outline">
-                          <Upload />
-                          导入
-                          <ChevronDown />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        <DropdownMenuItem onClick={() => backup.current?.click()}>
-                          <FileJson />
-                          导入 JSON
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => projectFolder.current?.click()}>
-                          <FolderInput />
-                          导入文件夹
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <Button
-                      variant="outline"
-                      disabled={!projects.length}
-                      onClick={() => setSelectionMode(true)}
-                    >
-                      <ListChecks />
-                      批量删除
-                    </Button>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={(
-                          <Button
-                            ref={settingsButton}
-                            data-backup-settings
-                            variant="outline"
-                            size="icon"
-                            aria-label="备份设置"
-                            onClick={openBackupSettings}
-                          >
-                            <Settings />
-                          </Button>
-                        )}
-                      />
-                      <TooltipContent>备份设置</TooltipContent>
-                    </Tooltip>
-                  </>
-                )}
-          </div>
-        </div>
+    <main className="landing-canvas min-h-[calc(100dvh-60px)]">
+      <div className="mx-auto flex w-[min(1220px,calc(100%-32px))] flex-col gap-8 pt-5 pb-14 max-[640px]:w-[calc(100%-20px)] max-[640px]:gap-6 max-[640px]:pt-3 max-[640px]:pb-10">
+        {/* Shared hidden inputs */}
+        <input
+          ref={imageInput}
+          type="file"
+          hidden
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+          onChange={(event) => {
+            onFile(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <input
+          ref={backup}
+          type="file"
+          hidden
+          accept=".json,.pindou.json,application/json"
+          onChange={event => void loadProjects([...(event.target.files || [])])}
+        />
+        <input
+          ref={projectFolder}
+          type="file"
+          hidden
+          multiple
+          {...{ webkitdirectory: "" }}
+          onChange={event => void loadProjects(
+            [...(event.target.files || [])].filter(file =>
+              file.name.toLowerCase().endsWith(".pindou.json")),
+          )}
+        />
+
         {message && (
-          <p
-            className="mt-0 mb-4 flex items-center gap-[9px] rounded-[10px] border border-[#e7bd6c] bg-[#fff5dc] px-3.5 py-3 text-[0.76rem] leading-[1.5] text-[#674b12] [&>div]:ml-auto [&>div]:flex [&>div]:gap-[5px] max-[641px]:flex-wrap max-[641px]:items-start max-[641px]:[&>div]:ml-0 max-[641px]:[&>div]:w-full"
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl border border-[#e7bd6c] bg-[#fff5dc] px-4 py-2.5 text-[0.78rem] font-medium text-[#674b12]"
             role="status"
           >
-            {message}
-          </p>
-        )}
-        {projects.length
-          ? (
-              <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-2 max-[640px]:grid-cols-1">
-                {projects.map(project => (
-                  <article
-                    className={cn(
-                      "min-w-0 rounded-[18px] border border-border bg-card p-3 shadow-[0_4px_16px_rgb(24_34_53/0.05)]",
-                      selectionMode && selectedIds.has(project.id)
-                      && "border-primary shadow-[0_0_0_2px_color-mix(in_srgb,var(--primary),transparent_72%)]",
-                    )}
-                    key={project.id}
-                  >
-                    <button
-                      className="relative aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-[13px] border-0 bg-[#26344a] [&_canvas]:h-full [&_canvas]:w-full! [&_canvas]:object-contain"
-                      aria-pressed={selectionMode
-                        ? selectedIds.has(project.id)
-                        : undefined}
-                      onClick={() => selectionMode
-                        ? toggleSelected(project.id)
-                        : onOpen(project)}
-                    >
-                      <PatternCanvas
-                        pattern={project.pattern}
-                        showGrid={false}
-                      />
-                      <span className="absolute right-2 bottom-2 rounded-[7px] bg-[rgb(24_34_53/0.78)] px-[7px] py-1 text-[0.65rem] text-white">
-                        {project.pattern.width}
-                        ×
-                        {project.pattern.height}
-                        {" "}
-                        豆板
-                      </span>
-                      {selectionMode && (
-                        <span
-                          className={cn(
-                            "absolute top-2 left-2 grid size-7 place-items-center rounded-full border-2 border-white bg-[rgb(24_34_53/0.72)] text-white shadow-sm [&_svg]:size-4",
-                            selectedIds.has(project.id) && "bg-primary",
-                          )}
-                        >
-                          {selectedIds.has(project.id) && <Check />}
-                        </span>
-                      )}
-                    </button>
-                    <div>
-                      <h3 className="mt-3 mb-[3px] text-[0.98rem]">
-                        {project.name}
-                      </h3>
-                      <p className="mt-0 mb-3 text-[0.7rem] text-muted-foreground">
-                        {new Date(project.updatedAt).toLocaleDateString("zh-CN")}
-                        {" "}
-                        ·
-                        {" "}
-                        {patternStats(project.pattern).length}
-                        {" "}
-                        色
-                      </p>
-                      <div className="flex gap-1 max-[640px]:gap-1 [&>:first-child]:mr-auto">
-                        {selectionMode
-                          ? (
-                              <Button
-                                size="sm"
-                                variant={selectedIds.has(project.id)
-                                  ? "default"
-                                  : "outline"}
-                                onClick={() => toggleSelected(project.id)}
-                              >
-                                {selectedIds.has(project.id) && <Check />}
-                                {selectedIds.has(project.id) ? "已选择" : "选择"}
-                              </Button>
-                            )
-                          : (
-                              <>
-                                <Button
-                                  size="sm"
-                                  onClick={() => onOpen(project)}
-                                >
-                                  <FolderOpen />
-                                  打开
-                                </Button>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={(
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="预览"
-                                        onClick={() => setPreview({
-                                          project,
-                                          src: renderPattern(project.pattern).toDataURL("image/png"),
-                                        })}
-                                      >
-                                        <Eye />
-                                      </Button>
-                                    )}
-                                  />
-                                  <TooltipContent>预览</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={(
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="编辑名称"
-                                        onClick={() => {
-                                          setName(project.name);
-                                          setPending({ action: "rename", project });
-                                        }}
-                                      >
-                                        <Pencil />
-                                      </Button>
-                                    )}
-                                  />
-                                  <TooltipContent>编辑名称</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={(
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="复制"
-                                        onClick={() => void copy(project)}
-                                      >
-                                        <Copy />
-                                      </Button>
-                                    )}
-                                  />
-                                  <TooltipContent>复制</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={(
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="删除"
-                                        onClick={() =>
-                                          setPending({ action: "delete", project })}
-                                      >
-                                        <Trash2 />
-                                      </Button>
-                                    )}
-                                  />
-                                  <TooltipContent>删除</TooltipContent>
-                                </Tooltip>
-                              </>
-                            )}
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )
-          : (
-              <div className="flex flex-col items-center gap-[7px] rounded-[18px] border border-dashed border-border px-5 py-[55px] text-center text-muted-foreground [&_p]:m-0 [&_p]:text-[0.8rem] [&_strong]:text-[var(--ink)]">
-                <Grid2X2 size={26} />
-                <strong>还没有作品</strong>
-                <p>生成第一张图纸后，原图、设置和当前图纸都会保存在这里。</p>
-              </div>
-            )}
-      </section>
-      <AlertDialog
-        open={batchDeleteOpen}
-        onOpenChange={open => !batchDeleting && setBatchDeleteOpen(open)}
-      >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {`删除选中的 ${selectedIds.size} 个作品？`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              删除后只能通过已有备份恢复，这个操作无法撤销。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchDeleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={batchDeleting}
-              onClick={() => void confirmBatchDelete()}
+            <span>{message}</span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setMessage("")}
+              className="grid size-6 min-h-6! min-w-6! cursor-pointer place-items-center rounded-md text-current opacity-70 transition-opacity hover:opacity-100"
             >
-              {batchDeleting
-                ? <LoaderCircle className="spin" />
-                : <Trash2 />}
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      {preview && (
-        <PatternPreviewDialog
-          src={preview.src}
-          name={preview.project.name}
-          onClose={() => setPreview(null)}
-          onCopy={() => copyPreview(preview.project)}
-          onDownload={() => void downloadPatternPng(preview.project.pattern)}
-        />
-      )}
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* ACT 1: Architectural Hero Drafting Sheet */}
+        <section
+          aria-label="拼豆图纸制图台"
+          className="overflow-hidden rounded-[20px] border border-border bg-card shadow-[0_1px_2px_rgb(24_34_53/0.04),0_22px_58px_-30px_rgb(65_37_49/0.16)]"
+        >
+          {/* Top Architectural Telemetry Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-5 py-2.5 sm:px-7">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex items-center gap-1"
+                aria-hidden="true"
+              >
+                {STUDIO_BEADS.map((hex, index) => (
+                  <span
+                    key={hex}
+                    className="landing-bead-dot landing-pulse-bead size-2.5!"
+                    style={{
+                      ["--bead" as string]: hex,
+                      animationDelay: `${index * 240}ms`,
+                    }}
+                  />
+                ))}
+              </span>
+              <span className="landing-mono text-[0.7rem] font-bold tracking-[0.09em] text-foreground uppercase">
+                PINDOU STUDIO · MARD 291
+              </span>
+            </div>
+            <div className="landing-mono hidden items-center gap-3 text-[0.68rem] text-muted-foreground sm:flex">
+              <span>本机离线运算</span>
+              <span aria-hidden="true">·</span>
+              <span>无需注册</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                支持
+                {" "}
+                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.64rem] font-bold text-foreground">
+                  ⌘V
+                </kbd>
+                {" "}
+                粘贴图片
+              </span>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+            {/* Left Column: Editorial Headline + 4-Mode Creation Console */}
+            <div className="flex min-w-0 flex-col justify-center gap-8 border-b border-border p-6 sm:p-8 lg:border-r lg:border-b-0 lg:p-9">
+              <div className="landing-rise">
+                <h1 className="m-0 text-[clamp(2rem,3.6vw,3.15rem)] leading-[1.12] font-black tracking-[-0.045em] text-foreground">
+                  <span className="block">{copy.line1}</span>
+                  <span className="mt-1 block">
+                    {copy.line2Prefix}
+                    <span className="landing-bead-accent">{copy.line2Accent}</span>
+                  </span>
+                </h1>
+                <p className="mt-4 mb-0 max-w-[46ch] text-[0.92rem] leading-[1.72] text-muted-foreground">
+                  {copy.description}
+                </p>
+              </div>
+
+              {/* Unified 4-Mode Creation Console */}
+              <div
+                className="landing-rise grid gap-3.5"
+                style={{ animationDelay: "90ms" }}
+              >
+                <div
+                  className="landing-mode-bar relative grid grid-cols-4 rounded-xl border border-border bg-muted p-1"
+                  role="tablist"
+                  aria-label="新建图纸方式"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] rounded-[8px] bg-card shadow-[0_1px_3px_rgb(24_34_53/0.09),0_0_0_1px_color-mix(in_srgb,var(--border),transparent_30%)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{
+                      transform: `translateX(${activeTabIndex * 100}%)`,
+                    }}
+                  />
+                  {CREATION_TABS.map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={creationTab === tab.id}
+                      onClick={() => setCreationTab(tab.id)}
+                      className={cn(
+                        "relative z-10 min-h-9! min-w-0! cursor-pointer rounded-[8px] px-1.5 text-[0.76rem] font-bold whitespace-nowrap transition-colors max-[420px]:text-[0.7rem]",
+                        creationTab === tab.id
+                          ? "text-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {creationTab === "image"
+                  ? (
+                      <div className="grid gap-2.5">
+                        <button
+                          type="button"
+                          data-dragging={draggingImage}
+                          onClick={() => imageInput.current?.click()}
+                          onDragEnter={(event) => {
+                            event.preventDefault();
+                            setDraggingImage(true);
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node))
+                              setDraggingImage(false);
+                          }}
+                          onDragOver={(event) => {
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = "copy";
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            setDraggingImage(false);
+                            void handleDropData(event.dataTransfer);
+                          }}
+                          className="landing-dropzone group flex min-h-[178px] w-full cursor-pointer flex-col items-center justify-center gap-3 p-5 text-center"
+                        >
+                          <span
+                            className="landing-corner is-tl"
+                            aria-hidden="true"
+                          />
+                          <span
+                            className="landing-corner is-tr"
+                            aria-hidden="true"
+                          />
+                          <span
+                            className="landing-corner is-bl"
+                            aria-hidden="true"
+                          />
+                          <span
+                            className="landing-corner is-br"
+                            aria-hidden="true"
+                          />
+                          <span className="grid size-12 place-items-center rounded-2xl border border-border bg-card text-primary shadow-xs transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105 group-hover:border-primary/45 group-data-[dragging=true]:scale-110 group-data-[dragging=true]:bg-primary group-data-[dragging=true]:text-white">
+                            <ImagePlus size={22} />
+                          </span>
+                          <div className="grid gap-1">
+                            <strong className="text-[0.98rem] font-extrabold text-foreground">
+                              {draggingImage
+                                ? "松开即可上传图片"
+                                : "拖入图片，或从相册选择"}
+                            </strong>
+                            <small className="landing-mono text-[0.71rem] text-muted-foreground">
+                              JPG · PNG · WebP · HEIC ≤ 10MB · 支持直接粘贴
+                            </small>
+                          </div>
+                        </button>
+
+                        <div className="grid grid-cols-[1.2fr_1fr] gap-2.5 max-[420px]:grid-cols-1">
+                          <Button
+                            size="lg"
+                            className="h-11 font-bold"
+                            onClick={() => imageInput.current?.click()}
+                          >
+                            <ImagePlus size={16} />
+                            选择图片开始制图
+                          </Button>
+                          <Button
+                            size="lg"
+                            variant="outline"
+                            className="group h-11 bg-card font-bold"
+                            onClick={onSample}
+                          >
+                            <span>先看示例</span>
+                            <ArrowRight
+                              size={15}
+                              className="transition-transform duration-200 group-hover:translate-x-0.5"
+                            />
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  : creationTab === "card"
+                    ? (
+                        <div className="grid gap-2.5">
+                          {CARD_PRESETS.map(preset => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className="landing-dropzone group flex min-h-[178px] w-full cursor-pointer items-center gap-4 p-5 text-left"
+                              onClick={() => onCreateCard(preset)}
+                            >
+                              <span
+                                className="landing-corner is-tl"
+                                aria-hidden="true"
+                              />
+                              <span
+                                className="landing-corner is-tr"
+                                aria-hidden="true"
+                              />
+                              <span
+                                className="landing-corner is-bl"
+                                aria-hidden="true"
+                              />
+                              <span
+                                className="landing-corner is-br"
+                                aria-hidden="true"
+                              />
+                              <CardPresetSilhouette />
+                              <div className="grid min-w-0 flex-1 gap-1">
+                                <span className="landing-mono inline-flex items-center gap-1.5 text-[0.68rem] font-bold text-primary">
+                                  <CreditCard size={12} />
+                                  ISO / ID-1 标准卡面
+                                </span>
+                                <strong className="text-[1rem] font-extrabold text-foreground">
+                                  {preset.name}
+                                </strong>
+                                <small className="landing-mono text-[0.73rem] text-muted-foreground">
+                                  {preset.description}
+                                </small>
+                                <span className="mt-1 inline-flex items-center gap-1 text-[0.76rem] font-bold text-primary">
+                                  创建空白豆板
+                                  <ArrowRight
+                                    size={14}
+                                    className="transition-transform duration-200 group-hover:translate-x-1"
+                                  />
+                                </span>
+                              </div>
+                            </button>
+                          ))}
+                          <Button
+                            size="lg"
+                            variant="outline"
+                            className="h-11 w-full bg-card font-bold"
+                            disabled={cardSampleBusy}
+                            onClick={() => void openCardSample()}
+                          >
+                            {cardSampleBusy
+                              ? <LoaderCircle className="spin" />
+                              : <Grid2X2 size={16} />}
+                            打开爱心卡片示例图纸
+                          </Button>
+                        </div>
+                      )
+                    : (
+                        <TextPatternDialog
+                          key={creationTab}
+                          mode={creationTab}
+                          variant="studio"
+                          onCreate={onCreatePattern}
+                        />
+                      )}
+              </div>
+            </div>
+
+            {/* Right Column: Live Interactive Photo -> MARD Bead Optical Scanner */}
+            <SpecimenStage />
+          </div>
+        </section>
+
+        {/* ACT 2: Tactile Interactive Craft Workshop */}
+        <RevealBlock>
+          <section
+            aria-label="交互式拼豆体验与能力预览"
+            className="overflow-hidden rounded-[20px] border border-border bg-card shadow-[0_1px_2px_rgb(24_34_53/0.04),0_18px_46px_-28px_rgb(65_37_49/0.12)]"
+          >
+            <div className="grid lg:grid-cols-[minmax(0,1.22fr)_minmax(0,0.88fr)]">
+              {/* Left: Playable 11x11 Physical Bead Pegboard */}
+              <div className="flex flex-col border-b border-border lg:border-r lg:border-b-0">
+                <div className="px-6 pt-6 pb-4 sm:px-8 sm:pt-7">
+                  <span className="landing-mono text-[0.72rem] font-bold tracking-[0.1em] text-primary uppercase">
+                    01 · 亲手试拼
+                  </span>
+                  <h2 className="mt-1 mb-1.5 text-[1.45rem] font-black tracking-[-0.03em] text-foreground">
+                    点按或拖动，感受逐格落豆的真实手感
+                  </h2>
+                  <p className="m-0 text-[0.84rem] leading-[1.65] text-muted-foreground">
+                    进入工作台后可用画笔、油漆桶、整色替换与吸管精修每一颗豆；右侧配豆统计随每一笔实时重算。
+                  </p>
+                </div>
+                <MiniPegboard onCreatePattern={onCreatePattern} />
+              </div>
+
+              {/* Right: Two Stacked Architectural Proof Cells */}
+              <div className="flex flex-col divide-y divide-border">
+                {/* 02: Exportable Numbered Blueprint Specimen */}
+                <div className="flex flex-col gap-4 p-6 sm:p-7">
+                  <div>
+                    <span className="landing-mono text-[0.72rem] font-bold tracking-[0.1em] text-primary uppercase">
+                      02 · 施工图导出
+                    </span>
+                    <h3 className="mt-1 mb-1.5 text-[1.12rem] font-black tracking-[-0.025em] text-foreground">
+                      带色号坐标与用豆表的施工图
+                    </h3>
+                    <p className="m-0 text-[0.8rem] leading-[1.6] text-muted-foreground">
+                      每格标注真实 MARD 色号，每 5 格加粗定位线，右侧附降序购豆清单，导出高清 PNG 直接照拼。
+                    </p>
+                  </div>
+
+                  <div className="group relative overflow-hidden rounded-[13px] border border-border bg-background">
+                    <div className="relative aspect-[16/9] w-full overflow-hidden bg-card">
+                      <Image
+                        src="/skill/mcd-lulu-pattern.png"
+                        alt="带色号和用豆清单的 50×50 MARD 拼豆施工图示例"
+                        fill
+                        unoptimized
+                        sizes="(max-width: 1024px) 92vw, 440px"
+                        className="object-contain p-1.5 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.16]"
+                      />
+                    </div>
+                    <div className="landing-mono flex items-center justify-between gap-2 border-t border-border bg-card/95 px-3 py-2 text-[0.68rem] text-muted-foreground">
+                      <span className="font-bold text-foreground">50 × 50 实拍施工图</span>
+                      <span>18 色 · 1,470 颗 · PNG 导出</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 03: Live Local Processing Mode Switcher */}
+                <div className="flex flex-1 flex-col gap-4 p-6 sm:p-7">
+                  <div>
+                    <span className="landing-mono text-[0.72rem] font-bold tracking-[0.1em] text-primary uppercase">
+                      03 · 本地算法 + AI 双引擎
+                    </span>
+                    <h3 className="mt-1 mb-1.5 text-[1.12rem] font-black tracking-[-0.025em] text-foreground">
+                      原图本地直出，或 AI 先理清轮廓
+                    </h3>
+                    <p className="m-0 text-[0.8rem] leading-[1.6] text-muted-foreground">
+                      切换下方采样模式，直观查看同一张原图的不同像素化策略：
+                    </p>
+                  </div>
+
+                  <div className="grid items-center gap-4 rounded-[14px] border border-border bg-background/65 p-3.5 sm:grid-cols-[128px_minmax(0,1fr)]">
+                    <div className="relative mx-auto aspect-square w-[128px] overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
+                      <Image
+                        key={activeProcessing.id}
+                        src={activeProcessing.src}
+                        alt={`${activeProcessing.label}采样效果`}
+                        fill
+                        unoptimized
+                        sizes="128px"
+                        className="landing-pixelated scale-[1.015] object-cover"
+                      />
+                    </div>
+                    <div className="grid gap-2.5">
+                      <div
+                        className="flex flex-wrap gap-1.5"
+                        role="tablist"
+                        aria-label="像素采样模式对比"
+                      >
+                        {PROCESSING_MODES.map(item => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={processingMode === item.id}
+                            onClick={() => setProcessingMode(item.id)}
+                            className={cn(
+                              "min-h-7! min-w-0! cursor-pointer rounded-lg border px-2.5 py-1 text-[0.72rem] font-bold transition-colors",
+                              processingMode === item.id
+                                ? "border-primary bg-accent text-accent-foreground"
+                                : "border-border bg-card text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="m-0 text-[0.76rem] leading-[1.6] text-muted-foreground">
+                        {activeProcessing.note}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </RevealBlock>
+
+        {/* ACT 3: Kinetic MARD 291 Color Specimen Ribbon & Technical Specs */}
+        <RevealBlock>
+          <MardRibbon />
+        </RevealBlock>
+
+        {/* ACT 4: Clean Final Studio CTA & Quiet Utility Footer (No Project Showcase) */}
+        <RevealBlock>
+          <section className="flex flex-col items-start justify-between gap-5 rounded-[20px] border border-border bg-card px-6 py-7 shadow-[0_1px_2px_rgb(24_34_53/0.04)] sm:flex-row sm:items-center sm:px-9 sm:py-8">
+            <div className="grid gap-1.5">
+              <span className="landing-mono text-[0.7rem] font-bold tracking-[0.1em] text-primary uppercase">
+                READY TO CRAFT
+              </span>
+              <h2 className="m-0 text-[1.4rem] font-black tracking-[-0.03em] text-foreground sm:text-[1.6rem]">
+                选一张图，几秒钟拿到你的拼豆施工图
+              </h2>
+              <p className="m-0 text-[0.84rem] text-muted-foreground">
+                图片、卡面、像素文字与彩色 Emoji 全部免费使用，历史图纸随时在顶栏切换。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                size="lg"
+                className="h-11 font-bold"
+                onClick={() => imageInput.current?.click()}
+              >
+                <ImagePlus size={16} />
+                上传图片
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                className="h-11 bg-card font-bold"
+                onClick={onSample}
+              >
+                体验示例图纸
+              </Button>
+            </div>
+          </section>
+
+          <footer className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-5 text-[0.76rem] text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <span
+                className="landing-bead-dot size-2.5!"
+                style={{ ["--bead" as string]: "#ed3b8f" }}
+                aria-hidden="true"
+              />
+              <span>拼豆图纸生成器 · 作品仅保存在当前浏览器设备</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3.5">
+              <Link
+                href="/skill"
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Sparkles size={13} />
+                Skill 指南
+              </Link>
+              <Link
+                href="/help"
+                className="font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                使用帮助
+              </Link>
+              <span
+                className="h-3.5 w-px bg-border"
+                aria-hidden="true"
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex min-h-8! min-w-0! cursor-pointer items-center gap-1 rounded-md px-1.5 font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <Upload size={13} />
+                    导入图纸
+                    <ChevronDown size={13} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="top-auto bottom-[calc(100%+8px)] min-w-40">
+                  <DropdownMenuItem onClick={() => backup.current?.click()}>
+                    <FileJson />
+                    导入 JSON
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => projectFolder.current?.click()}>
+                    <FolderInput />
+                    导入文件夹
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <button
+                ref={settingsButton}
+                type="button"
+                data-backup-settings
+                onClick={openBackupSettings}
+                className="inline-flex min-h-8! min-w-0! cursor-pointer items-center gap-1 rounded-md px-1.5 font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Settings size={13} />
+                备份设置
+              </button>
+            </div>
+          </footer>
+        </RevealBlock>
+      </div>
+
+      {/* Backup & Restore Settings Dialog */}
       <AlertDialog
         open={settingsOpen}
         onOpenChange={open => !directoryBusy && setSettingsOpen(open)}
@@ -921,68 +1087,6 @@ export function Home({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={directoryBusy}>关闭</AlertDialogCancel>
           </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog
-        open={!!pending}
-        onOpenChange={(open) => {
-          if (!open && !saving) setPending(null);
-        }}
-      >
-        <AlertDialogContent size="sm">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void confirmProjectAction();
-            }}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {pending?.action === "delete"
-                  ? `删除“${pending.project.name}”？`
-                  : "编辑图纸名称"}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {pending?.action === "delete"
-                  ? "删除后只能通过已有备份恢复，这个操作无法撤销。"
-                  : "输入一个便于识别的作品名称。"}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {pending?.action === "rename" && (
-              <input
-                className="mt-4 min-h-11 w-full rounded-lg border border-input bg-background px-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                aria-label="图纸名称"
-                autoFocus
-                value={name}
-                onChange={event => setName(event.target.value)}
-              />
-            )}
-            <AlertDialogFooter className="mt-4">
-              <AlertDialogCancel disabled={saving}>取消</AlertDialogCancel>
-              <AlertDialogAction
-                type="submit"
-                variant={
-                  pending?.action === "delete" ? "destructive" : "default"
-                }
-                disabled={
-                  saving || (pending?.action === "rename" && !name.trim())
-                }
-              >
-                {saving
-                  ? (
-                      <LoaderCircle className="spin" />
-                    )
-                  : pending?.action === "delete"
-                    ? (
-                        <Trash2 />
-                      )
-                    : (
-                        <Save />
-                      )}
-                {pending?.action === "delete" ? "确认删除" : "保存名称"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </form>
         </AlertDialogContent>
       </AlertDialog>
     </main>

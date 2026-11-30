@@ -620,7 +620,7 @@ export function Workspace({
         <main className="workspace route-state max-[641px]:w-[calc(100%-20px)]! max-[641px]:pt-2.5!">
           <h1>找不到这张图纸</h1>
           <p>它可能已被删除，或只保存在另一台设备上。</p>
-          <Button onClick={home}>返回我的作品</Button>
+          <Button onClick={home}>返回首页</Button>
         </main>
       )}
       {stage === "home" && (
@@ -658,9 +658,9 @@ export function Workspace({
         onOpenChange={open => !open && closePrepare()}
       >
         <Dialog.Portal>
-          <Dialog.Backdrop className="fixed inset-0 z-50 bg-[rgb(19_22_30/0.58)] backdrop-blur-[3px]" />
-          <Dialog.Viewport className="fixed inset-0 z-50 grid place-items-center p-6 max-[640px]:p-2">
-            <Dialog.Popup className="max-h-[calc(100dvh-48px)] w-full max-w-[800px] overflow-y-auto rounded-[22px] bg-background text-foreground shadow-[0_28px_80px_rgb(28_20_27/0.28)] outline-none max-[640px]:max-h-[calc(100dvh-24px)] max-[640px]:rounded-[16px]">
+          <Dialog.Backdrop className="fixed inset-0 z-50 bg-[rgb(19_22_30/0.54)] backdrop-blur-[4px]" />
+          <Dialog.Viewport className="fixed inset-0 z-50 grid place-items-center p-4 sm:p-6 max-[640px]:p-2">
+            <Dialog.Popup className="landing-dialog-in flex max-h-[calc(100dvh-32px)] w-[min(920px,calc(100vw-24px))] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-foreground shadow-[0_32px_90px_-16px_rgb(18_24_38/0.36)] outline-none max-[640px]:max-h-[calc(100dvh-16px)] max-[640px]:w-[calc(100vw-16px)] max-[640px]:rounded-[16px]">
               <Dialog.Title className="sr-only">调整图片</Dialog.Title>
               {draft && (
                 <Prepare

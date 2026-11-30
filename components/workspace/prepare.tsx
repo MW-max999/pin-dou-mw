@@ -2,7 +2,9 @@
 
 import {
   ArrowLeft,
+  Check,
   CircleAlert,
+  Crop,
   FlipHorizontal,
   FlipVertical,
   ImageIcon,
@@ -44,9 +46,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { AI_PROVIDER_NAMES } from "@/lib/ai";
 import { fitPreviewSize, renderSourcePreview } from "@/lib/pattern";
 import { DEFAULT_TRANSFORM } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export type Draft = {
   file: File;
@@ -55,14 +63,27 @@ export type Draft = {
   settings: GenerationSettings;
 };
 
+const ASPECT_OPTIONS: ReadonlyArray<{
+  label: string;
+  ariaLabel: string;
+  value: number | undefined;
+}> = [
+  { label: "自由", ariaLabel: "自由比例裁切", value: undefined },
+  { label: "1:1", ariaLabel: "1:1 裁切", value: 1 },
+  { label: "3:4", ariaLabel: "3:4 裁切", value: 3 / 4 },
+  { label: "4:3", ariaLabel: "4:3 裁切", value: 4 / 3 },
+];
+
 function CropPreview({
   aspect,
   draft,
+  onDimensions,
   onReplaceFile,
   setDraft,
 }: {
   aspect?: number;
   draft: Draft;
+  onDimensions?: (size: { width: number; height: number }) => void;
   onReplaceFile: (file?: File) => void;
   setDraft: (draft: Draft) => void;
 }) {
@@ -77,7 +98,8 @@ function CropPreview({
     [frame, setFrame] = useState({ width: 0, height: 0 }),
     [dragging, setDragging] = useState(false),
     draftRef = useRef(draft),
-    setDraftRef = useRef(setDraft);
+    setDraftRef = useRef(setDraft),
+    onDimensionsRef = useRef(onDimensions);
   const crop: PercentCrop = {
     unit: "%",
     ...(transform.crop || { x: 0, y: 0, width: 100, height: 100 }),
@@ -85,7 +107,8 @@ function CropPreview({
   useEffect(() => {
     draftRef.current = draft;
     setDraftRef.current = setDraft;
-  }, [draft, setDraft]);
+    onDimensionsRef.current = onDimensions;
+  }, [draft, onDimensions, setDraft]);
   useEffect(() => {
     let active = true;
     const previewTransform = {
@@ -111,6 +134,10 @@ function CropPreview({
               height: image.naturalHeight,
             },
             box = area.current;
+          onDimensionsRef.current?.({
+            width: next.width,
+            height: next.height,
+          });
           if (box)
             setFrame(
               fitPreviewSize(
@@ -183,7 +210,7 @@ function CropPreview({
   return (
     <div
       ref={area}
-      className="relative grid h-[min(44dvh,420px)] min-h-[320px] place-items-center overflow-hidden bg-[#f8f3f5] [background-image:linear-gradient(45deg,#eee5e8_25%,transparent_25%),linear-gradient(-45deg,#eee5e8_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#eee5e8_75%),linear-gradient(-45deg,transparent_75%,#eee5e8_75%)] [background-position:0_0,0_12px,12px_-12px,-12px_0] [background-size:24px_24px] max-[641px]:h-[38dvh] max-[641px]:min-h-[250px]"
+      className="relative grid h-[min(54dvh,470px)] min-h-[300px] flex-1 place-items-center overflow-hidden bg-[#f7f2f4] [background-image:linear-gradient(45deg,#ede4e7_25%,transparent_25%),linear-gradient(-45deg,#ede4e7_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#ede4e7_75%),linear-gradient(-45deg,transparent_75%,#ede4e7_75%)] [background-position:0_0,0_10px,10px_-10px,-10px_0] [background-size:20px_20px] p-4 max-[641px]:h-[38dvh] max-[641px]:min-h-[240px] max-[641px]:p-2.5"
       role="group"
       aria-label="图片裁切区域"
       onDragEnter={(event) => {
@@ -203,7 +230,7 @@ function CropPreview({
       {preview && frame.width
         ? (
             <ReactCrop
-              className="crop-frame select-none rounded-lg border border-[#b9aeb2] bg-card shadow-[0_18px_45px_rgb(65_37_49/0.18)] [&_img]:block [&_img]:size-full"
+              className="crop-frame select-none rounded-lg border border-foreground/15 bg-card shadow-[0_18px_48px_-14px_rgb(24_34_53/0.24)] [&_img]:block [&_img]:size-full"
               style={frame}
               crop={crop}
               aspect={aspect}
@@ -238,10 +265,10 @@ function CropPreview({
             </ReactCrop>
           )
         : (
-            <LoaderCircle className="spin" />
+            <LoaderCircle className="spin text-muted-foreground" />
           )}
       {dragging && (
-        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-[18px] border-2 border-dashed border-primary bg-[rgb(24_34_53/0.82)] text-base font-extrabold text-white backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-[14px] border-2 border-dashed border-primary bg-[rgb(24_34_53/0.82)] text-base font-extrabold text-white backdrop-blur-xs">
           松开即可替换图片
         </div>
       )}
@@ -321,28 +348,36 @@ function VariantCard({
     title = quotaExceeded ? "今日免费额度已用完" : "AI 处理效果";
   return (
     <article
-      className={`grid min-w-0 grid-cols-[140px_minmax(0,1fr)_auto] items-center gap-3 rounded-[15px] border p-2.5 [&_small]:mt-1 [&_small]:block [&_small]:text-[0.67rem] [&_small]:leading-[1.4] [&_small]:[overflow-wrap:anywhere] [&_strong]:block max-[901px]:grid-cols-[108px_minmax(0,1fr)] max-[641px]:grid-cols-[82px_minmax(0,1fr)_auto] ${quotaExceeded ? "border-destructive bg-destructive/10 [&_small]:text-destructive [&_strong]:text-destructive" : `border-border [&_small]:text-muted-foreground ${candidate ? "bg-card" : "bg-muted"}`}`}
+      className={cn(
+        "grid min-w-0 grid-cols-[156px_minmax(0,1fr)_auto] items-center gap-4 rounded-[14px] border p-3 max-[760px]:grid-cols-[112px_minmax(0,1fr)] max-[520px]:grid-cols-1",
+        quotaExceeded
+          ? "border-destructive/60 bg-destructive/6"
+          : candidate
+            ? "border-border bg-card"
+            : "border-border bg-muted/60",
+      )}
     >
       {candidate
         ? (
             <button
               type="button"
-              className="relative grid h-[108px] w-[140px] place-items-center overflow-hidden rounded-[10px] border-0 bg-[#eee7e9] p-0 text-muted-foreground [&_img]:size-full [&_img]:object-contain [&_span]:absolute [&_span]:right-1.5 [&_span]:bottom-1.5 [&_span]:flex [&_span]:items-center [&_span]:gap-1 [&_span]:rounded-[7px] [&_span]:bg-[rgb(24_34_53/0.78)] [&_span]:px-1.5 [&_span]:py-1 [&_span]:text-[0.6rem] [&_span]:text-white [&_span_svg]:size-[13px] max-[901px]:w-[108px] max-[641px]:h-[74px] max-[641px]:w-[82px]"
+              className="group relative grid aspect-square w-full place-items-center overflow-hidden rounded-[10px] border border-border bg-[#f4edf0] p-0 text-muted-foreground"
               aria-label="预览 AI 处理效果大图"
               onClick={() => onPreview(candidate.image)}
             >
               <img
                 src={candidate.image}
                 alt={`${title}预览`}
+                className="size-full object-contain transition-transform duration-300 group-hover:scale-105"
               />
-              <span>
-                <Maximize2 />
+              <span className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 rounded-md bg-[rgb(24_34_53/0.82)] px-2 py-1 text-[0.64rem] font-semibold text-white">
+                <Maximize2 size={12} />
                 查看大图
               </span>
             </button>
           )
         : (
-            <div className="relative grid h-[108px] w-[140px] place-items-center overflow-hidden rounded-[10px] bg-[#eee7e9] text-muted-foreground max-[901px]:w-[108px] max-[641px]:h-[74px] max-[641px]:w-[82px]">
+            <div className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[10px] border border-border/70 bg-muted text-muted-foreground">
               {busy
                 ? <LoaderCircle className="spin" />
                 : quotaExceeded
@@ -350,18 +385,30 @@ function VariantCard({
                   : <ImageIcon />}
             </div>
           )}
-      <div>
-        <strong>{title}</strong>
-        <small>
+      <div className="grid min-w-0 gap-1">
+        <strong
+          className={cn(
+            "text-[0.94rem] font-extrabold",
+            quotaExceeded ? "text-destructive" : "text-foreground",
+          )}
+        >
+          {title}
+        </strong>
+        <small
+          className={cn(
+            "block text-[0.76rem] leading-[1.55] [overflow-wrap:anywhere]",
+            quotaExceeded ? "text-destructive/90" : "text-muted-foreground",
+          )}
+        >
           {failure?.message
             || (candidate
-              ? "点击图片查看效果，满意后继续生成图纸"
-              : "正在转换为像素风格并保留原图颜色")}
+              ? "点击缩略图可放大确认像素细节，满意后直接进入图纸工作台。"
+              : "正在转换为像素风格并尽量保留原图色彩…")}
         </small>
       </div>
       {candidate
         ? (
-            <div className="flex gap-2 max-[901px]:col-span-full max-[901px]:w-full max-[901px]:[&>button]:flex-1">
+            <div className="flex flex-wrap gap-2 max-[760px]:col-span-full max-[760px]:w-full max-[760px]:[&>button]:flex-1">
               <Button
                 variant="outline"
                 onClick={onRetry}
@@ -377,14 +424,14 @@ function VariantCard({
           ? quotaExceeded
             ? (
                 <Button
-                  className="max-[901px]:col-span-full! max-[901px]:w-full! max-[641px]:col-auto! max-[641px]:w-auto! max-[641px]:px-2.5!"
+                  className="max-[760px]:col-span-full! max-[760px]:w-full!"
                   onClick={onQuotaFallback}
                 >
                   改用 GPT Image
                 </Button>
               )
             : (
-                <div className="flex gap-2 max-[901px]:col-span-full max-[901px]:w-full max-[901px]:[&>button]:flex-1">
+                <div className="flex flex-wrap gap-2 max-[760px]:col-span-full max-[760px]:w-full max-[760px]:[&>button]:flex-1">
                   <Button
                     variant="outline"
                     onClick={onOpenSettings}
@@ -455,12 +502,15 @@ export function Prepare({
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false),
     [previewSrc, setPreviewSrc] = useState(""),
     [cropAspect, setCropAspect] = useState<number>(),
+    [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null),
     [replacementFile, setReplacementFile] = useState<File | null>(null),
     [turnstileToken, setTurnstileToken] = useState(""),
     [turnstileRefresh, setTurnstileRefresh] = useState(0);
   const uploadInput = useRef<HTMLInputElement>(null),
     turnstileTime = useRef(0);
   const zoom = Math.max(0.25, Math.min(1.75, transform.zoom || 1));
+  const zoomPercent = Math.round(((zoom - 0.25) / 1.5) * 100);
+
   function changeZoom(value: number) {
     const next = Math.max(0.25, Math.min(1.75, value));
     setDraft({
@@ -472,10 +522,12 @@ export function Prepare({
       },
     });
   }
+
   function chooseMode(mode: GenerationSettings["mode"]) {
     setDraft({ ...draft, settings: { ...settings, mode } });
     onModeChange(mode);
   }
+
   function runAi(action: (request: AiRequest) => void) {
     const credential = aiProvider === "cloudflare"
       ? Date.now() - turnstileTime.current < 290_000
@@ -489,26 +541,38 @@ export function Prepare({
       setTurnstileRefresh(value => value + 1);
     }
   }
+
   return (
-    <main className="mx-auto w-[min(740px,calc(100%-32px))] py-3 max-[640px]:w-[calc(100%-20px)] max-[640px]:py-2">
-      <header className="mb-3 flex min-h-11 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="m-0 text-xl max-[640px]:text-lg">裁切图片</h2>
+    <main className="flex min-h-0 flex-1 flex-col bg-card text-foreground">
+      {/* Unified Architectural Modal Header */}
+      <header className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-accent/70 text-primary">
+            <Crop size={15} />
+          </span>
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <h2 className="m-0 shrink-0 text-[0.98rem] font-extrabold tracking-[-0.02em] text-foreground">
+              裁切图片
+            </h2>
+            <span className="landing-mono hidden truncate text-[0.7rem] text-muted-foreground sm:inline">
+              {draft.file.name}
+              {dimensions ? ` · ${dimensions.width}×${dimensions.height}` : ""}
+            </span>
+          </div>
           {onSwitchSample && sampleTotal > 1 && (
-            <Button
-              className="h-8 px-2 text-xs max-[640px]:min-h-11"
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               aria-label={`切换示例，当前第 ${samplePosition} 张，共 ${sampleTotal} 张`}
               disabled={busy}
               onClick={onSwitchSample}
+              className="landing-mono inline-flex h-7 min-h-7! min-w-0! shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[0.7rem] font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-accent/50"
             >
-              <RefreshCw />
-              切换示例
-              <span className="text-[0.65rem] text-muted-foreground">
+              <RefreshCw size={12} />
+              <span>换张示例</span>
+              <span className="text-muted-foreground">
                 {`${samplePosition}/${sampleTotal}`}
               </span>
-            </Button>
+            </button>
           )}
         </div>
         <input
@@ -523,187 +587,305 @@ export function Prepare({
         />
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           disabled={busy}
           aria-label="关闭图片调整弹窗"
           onClick={onClose}
         >
-          <X />
+          <X size={16} />
         </Button>
       </header>
+
       {!showVariants && (
-        <section className="overflow-hidden rounded-[22px] border border-border bg-card shadow-[0_18px_50px_rgb(69_43_53/0.08)]">
-          <CropPreview
-            aspect={cropAspect}
-            draft={draft}
-            onReplaceFile={file => setReplacementFile(file || null)}
-            setDraft={setDraft}
-          />
-          <div className="grid gap-2 border-t border-border p-2.5">
-            <div className="grid grid-cols-[40px_minmax(120px,1fr)_40px_auto_auto] items-center gap-2 border-b border-border pb-2.5 max-[640px]:grid-cols-[40px_minmax(80px,1fr)_40px_auto]">
-              <Button
-                variant="outline"
-                size="icon"
-                disabled={zoom <= 0.25}
-                aria-label="缩小图片"
-                onClick={() => changeZoom(zoom - 0.1)}
-              >
-                <Minus />
-              </Button>
-              <input
-                className="h-10 w-full accent-primary max-[640px]:min-w-0"
-                type="range"
-                min="0.25"
-                max="1.75"
-                step="0.05"
-                value={zoom}
-                aria-label="图片缩放"
-                onChange={event => changeZoom(Number(event.target.value))}
-              />
-              <Button
-                variant="outline"
-                size="icon"
-                disabled={zoom >= 1.75}
-                aria-label="放大图片"
-                onClick={() => changeZoom(zoom + 0.1)}
-              >
-                <Plus />
-              </Button>
-              <output className="min-w-12 text-center text-xs font-bold text-muted-foreground max-[640px]:hidden">
-                {`${Math.round(zoom * 100)}%`}
-              </output>
-              <Button
-                className="max-[640px]:px-2"
-                variant="outline"
-                disabled={zoom === 1}
-                onClick={() => changeZoom(1)}
-              >
-                <RotateCcw />
-                复原
-              </Button>
-            </div>
-            <div className="grid gap-2 border-b border-border pb-2.5">
+        <section className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_286px] lg:overflow-hidden">
+          {/* Left: Optical Crop Stage + Unified Precision Dock */}
+          <div className="flex min-w-0 flex-col bg-[#f7f2f4]">
+            <CropPreview
+              aspect={cropAspect}
+              draft={draft}
+              onDimensions={setDimensions}
+              onReplaceFile={file => setReplacementFile(file || null)}
+              setDraft={setDraft}
+            />
+
+            {/* Single Slim Stage Bar: Orientation + Zoom */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-3.5 py-2 sm:px-4">
               <div
-                className="grid w-full grid-cols-6 gap-1.5 [&>button.active]:border-primary! [&>button.active]:bg-accent! [&>button.active]:text-accent-foreground! [&_[data-slot=button]]:h-9 [&_[data-slot=button]]:min-h-9 [&_[data-slot=button]]:w-full [&_[data-slot=button]]:border-border! [&_[data-slot=button]]:bg-muted! [&_[data-slot=button]]:px-0! [&_[data-slot=button]]:text-foreground! [&_[data-slot=button]_svg]:size-4"
-                aria-label="图片方向与裁切比例"
+                className="flex items-center gap-1"
+                aria-label="图片方向"
               >
-                <Button
-                  variant="workbench"
-                  size="icon"
-                  aria-label="旋转"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      transform: {
-                        ...transform,
-                        rotation: ((transform.rotation + 90)
-                          % 360) as SourceTransform["rotation"],
-                      },
-                    })}
-                >
-                  <RotateCw />
-                </Button>
-                <Button
-                  variant="workbench"
-                  size="icon"
-                  aria-label="水平翻转"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      transform: { ...transform, flipX: !transform.flipX },
-                    })}
-                >
-                  <FlipHorizontal />
-                </Button>
-                <Button
-                  variant="workbench"
-                  size="icon"
-                  aria-label="垂直翻转"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      transform: { ...transform, flipY: !transform.flipY },
-                    })}
-                >
-                  <FlipVertical />
-                </Button>
-                <Button
-                  className={cropAspect === 1 ? "active" : ""}
-                  variant="workbench"
-                  size="icon"
-                  aria-label="1:1 裁切"
-                  aria-pressed={cropAspect === 1}
-                  onClick={() =>
-                    setCropAspect(current => current === 1 ? undefined : 1)}
-                >
-                  <span className="text-[10px] font-bold leading-none">1:1</span>
-                </Button>
-                <Button
-                  className={cropAspect === 3 / 4 ? "active" : ""}
-                  variant="workbench"
-                  size="icon"
-                  aria-label="3:4 裁切"
-                  aria-pressed={cropAspect === 3 / 4}
-                  onClick={() =>
-                    setCropAspect(current =>
-                      current === 3 / 4 ? undefined : 3 / 4)}
-                >
-                  <span className="text-[10px] font-bold leading-none">3:4</span>
-                </Button>
-                <Button
-                  className={cropAspect === 4 / 3 ? "active" : ""}
-                  variant="workbench"
-                  size="icon"
-                  aria-label="4:3 裁切"
-                  aria-pressed={cropAspect === 4 / 3}
-                  onClick={() =>
-                    setCropAspect(current =>
-                      current === 4 / 3 ? undefined : 4 / 3)}
-                >
-                  <span className="text-[10px] font-bold leading-none">4:3</span>
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(
+                      <button
+                        type="button"
+                        aria-label="旋转"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            transform: {
+                              ...transform,
+                              rotation: ((transform.rotation + 90)
+                                % 360) as SourceTransform["rotation"],
+                            },
+                          })}
+                        className="grid size-8 min-h-8! min-w-8! cursor-pointer place-items-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:bg-accent/60 hover:text-primary"
+                      >
+                        <RotateCw size={15} />
+                      </button>
+                    )}
+                  />
+                  <TooltipContent>顺时针旋转 90°</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(
+                      <button
+                        type="button"
+                        aria-label="水平翻转"
+                        aria-pressed={transform.flipX}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            transform: { ...transform, flipX: !transform.flipX },
+                          })}
+                        className={cn(
+                          "grid size-8 min-h-8! min-w-8! cursor-pointer place-items-center rounded-lg border transition-colors",
+                          transform.flipX
+                            ? "border-primary bg-accent text-accent-foreground"
+                            : "border-border bg-background text-foreground hover:border-primary/50 hover:bg-accent/60 hover:text-primary",
+                        )}
+                      >
+                        <FlipHorizontal size={15} />
+                      </button>
+                    )}
+                  />
+                  <TooltipContent>水平翻转</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(
+                      <button
+                        type="button"
+                        aria-label="垂直翻转"
+                        aria-pressed={transform.flipY}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            transform: { ...transform, flipY: !transform.flipY },
+                          })}
+                        className={cn(
+                          "grid size-8 min-h-8! min-w-8! cursor-pointer place-items-center rounded-lg border transition-colors",
+                          transform.flipY
+                            ? "border-primary bg-accent text-accent-foreground"
+                            : "border-border bg-background text-foreground hover:border-primary/50 hover:bg-accent/60 hover:text-primary",
+                        )}
+                      >
+                        <FlipVertical size={15} />
+                      </button>
+                    )}
+                  />
+                  <TooltipContent>垂直翻转</TooltipContent>
+                </Tooltip>
               </div>
-              <fieldset className="m-0 grid grid-cols-2 gap-1.5 border-0 p-0">
-                <legend className="sr-only">生成方式</legend>
+
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:max-w-[290px]">
                 <button
                   type="button"
-                  aria-pressed={!aiMode}
-                  className={`inline-flex h-10 w-full items-center justify-center rounded-[10px] border px-3 text-sm font-[750] whitespace-nowrap ${!aiMode ? "border-primary bg-accent text-accent-foreground shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary),transparent_35%)]" : "border-border bg-muted text-foreground"}`}
-                  onClick={() => chooseMode("local")}
+                  disabled={zoom <= 0.25}
+                  aria-label="缩小图片"
+                  onClick={() => changeZoom(zoom - 0.1)}
+                  className="grid size-8 min-h-8! min-w-8! cursor-pointer place-items-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
                 >
-                  本地处理
+                  <Minus size={14} />
                 </button>
-                <div className={`flex h-10 min-w-0 overflow-hidden rounded-[10px] border bg-muted text-foreground [&_button]:inline-flex [&_button]:h-full [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:px-3 [&_button]:text-sm [&_button]:font-[750] [&_button]:whitespace-nowrap [&_svg]:size-4 ${aiMode ? "border-primary" : "border-border"}`}>
+                <input
+                  className="workbench-range h-8! min-h-8! min-w-0! flex-1"
+                  style={{ ["--percent" as string]: `${zoomPercent}%` }}
+                  type="range"
+                  min="0.25"
+                  max="1.75"
+                  step="0.05"
+                  value={zoom}
+                  aria-label="图片缩放"
+                  onChange={event => changeZoom(Number(event.target.value))}
+                />
+                <button
+                  type="button"
+                  disabled={zoom >= 1.75}
+                  aria-label="放大图片"
+                  onClick={() => changeZoom(zoom + 0.1)}
+                  className="grid size-8 min-h-8! min-w-8! cursor-pointer place-items-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+                >
+                  <Plus size={14} />
+                </button>
+                <button
+                  type="button"
+                  disabled={zoom === 1}
+                  onClick={() => changeZoom(1)}
+                  aria-label="恢复默认缩放"
+                  className="landing-mono inline-flex h-8 min-h-8! min-w-[56px]! cursor-pointer items-center justify-center gap-1 rounded-lg border border-border bg-background px-2 text-[0.7rem] font-bold text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-65"
+                >
+                  {zoom !== 1 && <RotateCcw size={11} />}
+                  <output>{`${Math.round(zoom * 100)}%`}</output>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Structured Inspector Rail */}
+          <aside className="flex flex-col justify-between gap-5 border-t border-border bg-card p-4 sm:p-5 lg:border-t-0 lg:border-l">
+            <div className="grid gap-5">
+              {/* Group 1: Crop Ratio */}
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[0.76rem] font-extrabold text-foreground">
+                    裁切比例
+                  </span>
+                  <span className="landing-mono text-[0.66rem] text-muted-foreground">
+                    拖动选框微调构图
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-4 gap-1.5"
+                  aria-label="图片方向与裁切比例"
+                >
+                  {ASPECT_OPTIONS.map((option) => {
+                    const active = cropAspect === option.value;
+                    return (
+                      <button
+                        key={option.label}
+                        type="button"
+                        aria-label={option.ariaLabel}
+                        aria-pressed={active}
+                        onClick={() => setCropAspect(option.value)}
+                        className={cn(
+                          "landing-mono h-9 min-h-9! min-w-0! cursor-pointer rounded-[9px] border text-[0.74rem] font-bold transition-all",
+                          active
+                            ? "border-primary bg-accent text-accent-foreground shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary),transparent_40%)]"
+                            : "border-border bg-background/80 text-foreground hover:border-foreground/30 hover:bg-muted/70",
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Group 2: Generation Mode */}
+              <fieldset className="m-0 grid gap-2 border-0 p-0">
+                <legend className="mb-0.5 text-[0.76rem] font-extrabold text-foreground">
+                  生成方式
+                </legend>
+                <div className="grid gap-2 max-[1023px]:grid-cols-2 max-[520px]:grid-cols-1">
                   <button
-                    className={`min-w-0 flex-1 ${aiMode ? "bg-accent text-accent-foreground" : ""}`}
                     type="button"
-                    aria-pressed={aiMode}
-                    onClick={() => chooseMode("ai")}
+                    aria-pressed={!aiMode}
+                    onClick={() => chooseMode("local")}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2.5 rounded-[12px] border p-3 text-left transition-all",
+                      !aiMode
+                        ? "border-primary bg-accent/65 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary),transparent_45%)]"
+                        : "border-border bg-background/70 hover:border-foreground/30 hover:bg-muted/50",
+                    )}
                   >
-                    <Sparkles />
-                    AI 处理
+                    <span
+                      className={cn(
+                        "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border",
+                        !aiMode
+                          ? "border-primary bg-primary text-white"
+                          : "border-muted-foreground/45 bg-card",
+                      )}
+                      aria-hidden="true"
+                    >
+                      {!aiMode && <Check size={10} />}
+                    </span>
+                    <span className="grid min-w-0 gap-0.5">
+                      <strong className="text-[0.82rem] font-extrabold text-foreground">
+                        本地处理
+                      </strong>
+                      <small className="text-[0.7rem] leading-[1.45] text-muted-foreground">
+                        原图直接落豆，零等待且不上传图片
+                      </small>
+                    </span>
                   </button>
-                  <button
-                    className="flex-none"
-                    type="button"
-                    aria-label={`AI 设置，当前使用 ${AI_PROVIDER_NAMES[aiProvider]}`}
-                    onClick={() => setAiSettingsOpen(true)}
+
+                  <div
+                    className={cn(
+                      "rounded-[12px] border transition-all",
+                      aiMode
+                        ? "border-primary bg-accent/65 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary),transparent_45%)]"
+                        : "border-border bg-background/70 hover:border-foreground/30 hover:bg-muted/50",
+                    )}
                   >
-                    <Settings />
-                  </button>
+                    <button
+                      type="button"
+                      aria-pressed={aiMode}
+                      onClick={() => chooseMode("ai")}
+                      className="flex w-full cursor-pointer items-start gap-2.5 p-3 text-left"
+                    >
+                      <span
+                        className={cn(
+                          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border",
+                          aiMode
+                            ? "border-primary bg-primary text-white"
+                            : "border-muted-foreground/45 bg-card",
+                        )}
+                        aria-hidden="true"
+                      >
+                        {aiMode && <Check size={10} />}
+                      </span>
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <strong className="inline-flex items-center gap-1 text-[0.82rem] font-extrabold text-foreground">
+                          <Sparkles
+                            size={13}
+                            className="text-primary"
+                          />
+                          AI 处理
+                        </strong>
+                        <small className="text-[0.7rem] leading-[1.45] text-muted-foreground">
+                          先理清主体轮廓与色彩，再转成图纸
+                        </small>
+                      </span>
+                    </button>
+                    <div className="flex items-center justify-between gap-2 border-t border-border/75 px-3 py-1.5">
+                      <span className="landing-mono truncate text-[0.66rem] text-muted-foreground">
+                        服务：
+                        <strong className="text-foreground">
+                          {AI_PROVIDER_NAMES[aiProvider]}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`AI 设置，当前使用 ${AI_PROVIDER_NAMES[aiProvider]}`}
+                        onClick={() => setAiSettingsOpen(true)}
+                        className="inline-flex h-6 min-h-6! min-w-0! cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-[0.66rem] font-bold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                      >
+                        <Settings size={11} />
+                        配置
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </fieldset>
+
+              {message && (
+                <p
+                  className="m-0 flex items-center gap-2 rounded-[10px] border border-[#e7bd6c] bg-[#fff5dc] px-3 py-2 text-[0.72rem] leading-[1.45] text-[#674b12]"
+                  role="status"
+                >
+                  {busy && <LoaderCircle className="spin size-3.5 shrink-0" />}
+                  <span>{message}</span>
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-2 border-t border-border pt-2.5 [&_button]:w-full max-[640px]:gap-1.5 max-[640px]:[&_button]:px-2 max-[640px]:[&_button]:text-xs">
+
+            {/* Sticky Bottom Actions */}
+            <div className="grid gap-2 border-t border-border pt-4 max-[1023px]:grid-cols-2 max-[640px]:gap-1.5">
               <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => uploadInput.current?.click()}
-              >
-                <ImagePlus />
-                替换图片
-              </Button>
-              <Button
+                size="lg"
+                className="h-11 w-full font-bold max-[1023px]:order-2"
                 disabled={busy}
                 onClick={() => aiMode ? runAi(onGenerate) : onGenerate()}
               >
@@ -713,26 +895,36 @@ export function Prepare({
                     )
                   : aiMode
                     ? (
-                        <Sparkles />
+                        <Sparkles size={16} />
                       )
                     : (
-                        <WandSparkles />
+                        <WandSparkles size={16} />
                       )}
                 {busy ? "正在处理" : "生成图纸"}
               </Button>
+              <Button
+                variant="outline"
+                className="h-10 w-full bg-card font-semibold max-[1023px]:order-1 max-[1023px]:h-11"
+                disabled={busy}
+                onClick={() => uploadInput.current?.click()}
+              >
+                <ImagePlus size={15} />
+                替换图片
+              </Button>
             </div>
-          </div>
+          </aside>
         </section>
       )}
+
       {showVariants && (
         <section
-          className="rounded-[20px] border border-border bg-card p-5 shadow-[0_12px_36px_rgb(69_43_53/0.06)] max-[641px]:px-2.5 max-[641px]:py-3.5"
+          className="grid gap-4 p-5 sm:p-6"
           aria-label="AI 图片处理方案"
         >
-          <div className="mb-3.5 flex items-end justify-between gap-[18px] [&_h2]:mt-1 [&_h2]:mb-0 [&_h2]:text-xl [&>p]:m-0 [&>p]:flex [&>p]:items-center [&>p]:gap-1.5 [&>p]:text-[0.72rem] [&>p]:text-muted-foreground max-[641px]:flex-col max-[641px]:items-start">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <span className="eyebrow">AI 图片处理</span>
-              <h2>
+              <h2 className="mt-1 mb-0 text-xl font-black tracking-[-0.02em]">
                 {busy
                   ? "正在处理图片"
                   : candidates.length
@@ -743,8 +935,11 @@ export function Prepare({
               </h2>
             </div>
             {message && (
-              <p role="status">
-                {busy && <LoaderCircle className="spin" />}
+              <p
+                className="m-0 inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/80 px-3 py-1 text-[0.72rem] font-medium text-muted-foreground"
+                role="status"
+              >
+                {busy && <LoaderCircle className="spin size-3.5" />}
                 {message}
               </p>
             )}
@@ -764,37 +959,27 @@ export function Prepare({
               onRetry={() => runAi(onRetry)}
             />
           </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={onReturnToImage}
+            >
+              <ArrowLeft size={15} />
+              返回裁切
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => uploadInput.current?.click()}
+            >
+              <ImagePlus size={15} />
+              替换图片
+            </Button>
+          </div>
         </section>
       )}
-      {showVariants && (
-        <div className="mt-3 flex items-center gap-2">
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={onReturnToImage}
-          >
-            <ArrowLeft />
-            返回裁切
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => uploadInput.current?.click()}
-          >
-            <ImagePlus />
-            替换图片
-          </Button>
-        </div>
-      )}
-      {!showVariants && message && (
-        <p
-          className="mt-3.5 flex items-center gap-2 rounded-[11px] border border-[#e7bd6c] bg-[#fff5dc] px-3.5 py-[11px] text-[0.74rem] text-[#674b12]"
-          role="status"
-        >
-          {busy && <LoaderCircle className="spin" />}
-          {message}
-        </p>
-      )}
+
       <AiSettingsDialog
         geminiKey={geminiKey}
         openaiKey={openaiKey}

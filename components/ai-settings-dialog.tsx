@@ -78,17 +78,17 @@ export function AiSettingsDialog({
       }}
       onMouseDown={event => event.target === event.currentTarget && onClose()}
     >
-      <div className="grid max-h-[calc(100dvh-32px)] gap-4 overflow-y-auto rounded-[20px] border border-border bg-card p-[22px] shadow-[0_28px_80px_rgb(28_20_27/0.28)] max-[640px]:gap-3 max-[640px]:px-3.5 max-[640px]:py-4">
-        <header className="flex items-start justify-between gap-4">
+      <div className="landing-dialog-in grid max-h-[calc(100dvh-32px)] gap-4 overflow-y-auto rounded-[20px] border border-border bg-card p-5 shadow-[0_32px_90px_-16px_rgb(18_24_38/0.34)] sm:p-6 max-[640px]:gap-3 max-[640px]:px-3.5 max-[640px]:py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-border pb-3.5">
           <div>
             <span className="eyebrow">AI 图片处理</span>
             <h2
-              className="mt-[3px] mb-[5px] text-[1.35rem]"
+              className="mt-1 mb-1 text-[1.25rem] font-black tracking-[-0.025em]"
               id="ai-settings-title"
             >
               选择处理服务
             </h2>
-            <p className="m-0 text-[0.72rem] whitespace-nowrap text-muted-foreground">
+            <p className="m-0 text-[0.74rem] text-muted-foreground">
               Cloudflare 免费；其他服务使用个人密钥。
             </p>
           </div>
@@ -102,7 +102,7 @@ export function AiSettingsDialog({
             <X />
           </Button>
         </header>
-        <p className="m-0 rounded-[11px] bg-muted px-3.5 py-3 text-[0.7rem] leading-[1.5] text-muted-foreground">
+        <p className="m-0 rounded-[11px] border border-border/80 bg-background px-3.5 py-2.5 text-[0.72rem] leading-[1.55] text-muted-foreground">
           AI 只做像素化并尽量保留原图颜色，图片仅用于本次生成。
         </p>
         <div
