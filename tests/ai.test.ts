@@ -16,7 +16,7 @@ describe("AI 图片尺寸", () => {
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
     ) as { scripts: { deploy: string } };
     expect(packageJson.scripts.deploy).toContain(
-      "NEXT_PUBLIC_PIXEL_WORKER_URL=https://api.pindou.kuizuo.me/v1/pixelize",
+      "NEXT_PUBLIC_PIXEL_WORKER_URL=https://api.pindou.mw.me/v1/pixelize",
     );
     expect(packageJson.scripts.deploy).toContain(
       "NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEO5KesYkFyoUUYE",

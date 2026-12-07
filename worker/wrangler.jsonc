@@ -6,7 +6,7 @@
 	"compatibility_flags": ["nodejs_compat"],
 	"routes": [
 		{
-			"pattern": "api.pindou.kuizuo.me",
+			"pattern": "api.pindou.mw.me",
 			"custom_domain": true
 		}
 	],
@@ -19,7 +19,7 @@
 		}
 	],
 	"vars": {
-		"ALLOWED_ORIGINS": "https://pindou.kuizuo.me,https://pin-dou-generator.pages.dev"
+		"ALLOWED_ORIGINS": "https://pindou.mw.me,https://pin-dou-generator.pages.dev"
 	},
 	"observability": {
 		"enabled": true,

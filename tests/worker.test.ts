@@ -25,14 +25,14 @@ it("直接提交图片给 Cloudflare AI", async () => {
   form.set("height", "256");
 
   const response = await worker.fetch(
-    new Request("https://api.pindou.kuizuo.me/v1/pixelize", {
+    new Request("https://api.pindou.mw.me/v1/pixelize", {
       body: form,
-      headers: { origin: "https://pindou.kuizuo.me" },
+      headers: { origin: "https://pindou.mw.me" },
       method: "POST",
     }),
     {
       AI: { run },
-      ALLOWED_ORIGINS: "https://pindou.kuizuo.me",
+      ALLOWED_ORIGINS: "https://pindou.mw.me",
       PIXEL_RATE_LIMITER: { limit: async () => ({ success: true }) },
       TURNSTILE_SECRET_KEY: "<REDACTED>",
     },
