@@ -3,9 +3,9 @@
   <h1>拼豆图纸生成器</h1>
   <p>把任何图片、文字或 Emoji，变成真正能照着拼的 <strong>MARD 291 色</strong> 拼豆施工图</p>
   <p>
-    <a href="https://pindou.kuizuo.me"><strong>在线体验</strong></a> ·
-    <a href="https://pindou.kuizuo.me/skill"><strong>Skill 指南</strong></a> ·
-    <a href="https://pindou.kuizuo.me/help"><strong>使用帮助</strong></a> ·
+    <a href="https://pindou.mw.me"><strong>在线体验</strong></a> ·
+    <a href="https://pindou.mw.me/skill"><strong>Skill 指南</strong></a> ·
+    <a href="https://pindou.mw.me/help"><strong>使用帮助</strong></a> ·
     <a href="#快速开始">本地运行</a>
   </p>
   <p>
@@ -17,7 +17,7 @@
 </div>
 
 <p align="center">
-  <a href="https://pindou.kuizuo.me">
+  <a href="https://pindou.mw.me">
     <img src="./public/readme/home.png" alt="拼豆图纸生成器首页预览" width="100%" />
   </a>
 </p>
@@ -41,7 +41,7 @@
 ### 三栏图纸工作台
 
 <p align="center">
-  <a href="https://pindou.kuizuo.me">
+  <a href="https://pindou.mw.me">
     <img src="./public/readme/workbench.png" alt="三栏拼豆图纸工作台预览" width="100%" />
   </a>
 </p>
@@ -99,7 +99,7 @@ npx skills add kuizuo/pin-dou --skill image-to-pindou -g -y
 使用 $image-to-pindou，把这张图片做成 50×50 的拼豆图纸，移除背景，最多使用 18 种颜色。
 ```
 
-更多说明与实拍样例请查看在线 [Skill 使用指南](https://pindou.kuizuo.me/skill)。
+更多说明与实拍样例请查看在线 [Skill 使用指南](https://pindou.mw.me/skill)。
 
 ## 快速开始
 
