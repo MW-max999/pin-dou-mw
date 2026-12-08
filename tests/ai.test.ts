@@ -19,7 +19,7 @@ describe("AI 图片尺寸", () => {
       "NEXT_PUBLIC_PIXEL_WORKER_URL=https://api.pindou.mw.me/v1/pixelize",
     );
     expect(packageJson.scripts.deploy).toContain(
-      "NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEO5KesYkFyoUUYE",
+      "NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAGlXkzetIQLjI84M",
     );
   });
 
