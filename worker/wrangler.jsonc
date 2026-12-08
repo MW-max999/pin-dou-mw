@@ -19,7 +19,7 @@
 		}
 	],
 	"vars": {
-		"ALLOWED_ORIGINS": "https://pindou.mw.me,https://pin-dou-generator.pages.dev"
+		"ALLOWED_ORIGINS": "https://pindou.mw.me,https://pin-dou.fuse-beads-generator.workers.dev,https://pin-dou-generator.pages.dev"
 	},
 	"observability": {
 		"enabled": true,
